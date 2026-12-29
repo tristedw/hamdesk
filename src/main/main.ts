@@ -1,17 +1,19 @@
 import { app, BrowserWindow, Menu, dialog, screen, session, shell, powerSaveBlocker } from 'electron'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import plainFs from 'original-fs'
 import { serve, type Running } from '../server/http.ts'
-import { Updater } from '../server/update.ts'
+import { Updater, respell } from '../server/update.ts'
 import pkg from '../../package.json'
 
 let run: Running | undefined
 let win: BrowserWindow | undefined
 let up: Updater | undefined
 let auto = true
-app.setName('Hamdesk')
-if (process.env.HAMDESK_DIR) app.setPath('userData', process.env.HAMDESK_DIR)
+app.setName('HamDesk')
+// the folder keeps its first spelling, Linux would start a new one
+app.setPath('userData', process.env.HAMDESK_DIR || path.join(app.getPath('appData'), 'Hamdesk'))
 // keep audio and timers going while another program has focus
 app.commandLine.appendSwitch('disable-background-timer-throttling')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -26,6 +28,12 @@ else {
 async function start() {
   const user = app.getPath('userData'), dir = path.join(user, 'data')
   if (app.isPackaged) {
+    const to = process.platform === 'darwin' && !fs.existsSync(path.join(user, 'updates', 'busy')) && respell(plainFs, process.execPath)
+    if (to) {
+      // our own files just moved, so start again from the new place
+      spawn('/bin/sh', ['-c', 'while /bin/kill -0 "$1" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open -n "$2"', 'sh', String(process.pid), to], { detached: true, stdio: 'ignore' }).unref()
+      app.exit(); return
+    }
     up = new Updater({
       fs: plainFs, version: pkg.version, repo: pkg.repository.replace('github:', ''), work: path.join(user, 'updates'), exe: process.execPath, args: process.argv.slice(1), platform: process.platform, arch: process.arch,
       swapper: fs.readFileSync(path.join(__dirname, 'swap.cjs'), 'utf8'), api: testApi(), auto: () => run?.hub.set.update.auto ?? auto, emit: s => run?.hub.emit('update', s), quit: () => app.quit(),

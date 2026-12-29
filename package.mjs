@@ -29,7 +29,7 @@ fs.writeFileSync(stage + '/package.json', JSON.stringify({ name: pkg.name, produ
 for (const t of want) {
   const [platform, arch] = t.split('-')
   const [dir] = await packager({
-    dir: stage, out: 'out', overwrite: true, platform, arch, name: 'Hamdesk', executableName: platform === 'linux' ? 'hamdesk' : 'Hamdesk',
+    dir: stage, out: 'out', overwrite: true, platform, arch, name: 'HamDesk', executableName: platform === 'linux' ? 'hamdesk' : 'HamDesk',
     electronVersion: JSON.parse(fs.readFileSync('node_modules/electron/package.json', 'utf8')).version, prune: false, derefSymlinks: true, icon: platform === 'linux' ? undefined : 'assets/icon',
     asar: { unpack: '**/*.{node,exe}' }, appBundleId: 'app.hamdesk.logger', appCategoryType: 'public.app-category.utilities',
     ignore: f => { if (/hdwin\.exe$/.test(f)) return platform !== 'win32'; const m = f.match(/prebuilds\/([a-z0-9]+)-([a-z0-9+]+)/); return !!m && (m[1] !== platform || !m[2].split('+').includes(arch)) },
@@ -37,7 +37,7 @@ for (const t of want) {
     win32metadata: { FileDescription: 'HamDesk by VE7TXK', ProductName: 'HamDesk by VE7TXK' },
   })
   if (platform === 'linux') fs.copyFileSync('assets/icon.png', path.join(dir, 'hamdesk.png'))
-  const zip = path.resolve(`out/Hamdesk-${pkg.version}-${NAME[platform]}-${arch}.zip`)
+  const zip = path.resolve(`out/HamDesk-${pkg.version}-${NAME[platform]}-${arch}.zip`)
   fs.rmSync(zip, { force: true })
   execFileSync('zip', ['-qry', zip, path.basename(dir)], { cwd: 'out' })
   console.log(path.basename(zip), Math.round(fs.statSync(zip).size / 1e6) + ' MB')

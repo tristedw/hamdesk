@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { assetFor, newer, verOf, type UpdateState } from '../src/core/update.ts'
 import { unzip } from '../src/server/unzip.ts'
 import { swap } from '../src/main/swap.ts'
-import { Updater } from '../src/server/update.ts'
+import { Updater, respell } from '../src/server/update.ts'
 
 const open: (() => unknown)[] = []
 afterEach(async () => { for (const f of open.splice(0)) await f() })
@@ -22,8 +22,8 @@ describe('versions', () => {
     expect(verOf('v0.4.0')).toBe('0.4.0')
   })
   it('picks the file for this computer', () => {
-    const r = { tag_name: '', html_url: '', assets: ['windows-x64', 'mac-arm64', 'mac-x64', 'linux-x64'].map(n => ({ name: `Hamdesk-0.4.0-${n}.zip`, size: 1, browser_download_url: '' })) }
-    expect([assetFor(r, 'win32', 'x64')?.name, assetFor(r, 'darwin', 'arm64')?.name, assetFor(r, 'linux', 'arm64')?.name]).toEqual(['Hamdesk-0.4.0-windows-x64.zip', 'Hamdesk-0.4.0-mac-arm64.zip', undefined])
+    const r = { tag_name: '', html_url: '', assets: ['windows-x64', 'mac-arm64', 'mac-x64', 'linux-x64'].map(n => ({ name: `HamDesk-0.4.0-${n}.zip`, size: 1, browser_download_url: '' })) }
+    expect([assetFor(r, 'win32', 'x64')?.name, assetFor(r, 'darwin', 'arm64')?.name, assetFor(r, 'linux', 'arm64')?.name]).toEqual(['HamDesk-0.4.0-windows-x64.zip', 'HamDesk-0.4.0-mac-arm64.zip', undefined])
   })
 })
 
@@ -74,12 +74,21 @@ describe('swap', () => {
   })
 })
 
+describe('the name of the Mac app', () => {
+  it('is spelled right after an update from an older one, once', () => {
+    const d = tmp(), exe = d + '/Hamdesk.app/Contents/MacOS/HamDesk'; put(exe, 'x')
+    expect(respell(fs, exe)).toBe(d + '/HamDesk.app'); expect(fs.readdirSync(d)).toEqual(['HamDesk.app'])
+    expect(respell(fs, exe)).toBe(''); expect(respell(fs, d + '/HamDesk.app/Contents/MacOS/HamDesk')).toBe('')
+  })
+  it('stays when you picked your own', () => { const d = tmp(), exe = d + '/Radio.app/Contents/MacOS/HamDesk'; put(exe, 'x'); expect(respell(fs, exe)).toBe(''); expect(fs.readdirSync(d)).toEqual(['Radio.app']) })
+})
+
 describe('checking github', () => {
   const setup = async (o: { tag?: string; digest?: string | null; auto?: boolean; status?: number; cut?: boolean; host?: string } = {}) => {
-    const d = tmp(); put(d + '/Hamdesk-linux-x64/hamdesk', '#!/bin/sh\n', 0o755); const zip = fs.readFileSync(zipOf(d, 'Hamdesk-linux-x64'))
+    const d = tmp(); put(d + '/HamDesk-linux-x64/hamdesk', '#!/bin/sh\n', 0o755); const zip = fs.readFileSync(zipOf(d, 'HamDesk-linux-x64'))
     let base = '', hits = 0
     const srv = http.createServer((q, s) => {
-      if (q.url === '/repos/me/app/releases/latest') { s.writeHead(o.status ?? 200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ tag_name: o.tag ?? 'v0.5.0', html_url: 'https://github.com/me/app', body: 'Notes', assets: [{ name: 'Hamdesk-0.5.0-linux-x64.zip', size: zip.length, digest: o.digest === undefined ? 'sha256:' + createHash('sha256').update(zip).digest('hex') : o.digest, browser_download_url: (o.host ?? base) + '/zip' }] })); return }
+      if (q.url === '/repos/me/app/releases/latest') { s.writeHead(o.status ?? 200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ tag_name: o.tag ?? 'v0.5.0', html_url: 'https://github.com/me/app', body: 'Notes', assets: [{ name: 'HamDesk-0.5.0-linux-x64.zip', size: zip.length, digest: o.digest === undefined ? 'sha256:' + createHash('sha256').update(zip).digest('hex') : o.digest, browser_download_url: (o.host ?? base) + '/zip' }] })); return }
       hits++; s.end(o.cut ? zip.subarray(0, 20) : zip)
     })
     await new Promise<void>(r => srv.listen(0, '127.0.0.1', r)); open.push(() => srv.close())
@@ -92,7 +101,7 @@ describe('checking github', () => {
     const { u, work, seen } = await setup(); await u.check()
     expect(u.state).toMatchObject({ s: 'ready', version: '0.5.0', notes: 'Notes' })
     expect(seen.map(s => s.s)).toEqual(expect.arrayContaining(['checking', 'getting', 'ready']))
-    expect(fs.existsSync(work + '/new/Hamdesk-linux-x64/hamdesk')).toBe(true); expect(fs.existsSync(work + '/get.zip')).toBe(false)
+    expect(fs.existsSync(work + '/new/HamDesk-linux-x64/hamdesk')).toBe(true); expect(fs.existsSync(work + '/get.zip')).toBe(false)
   })
   it('does not download the same one twice', async () => { const { u, hits } = await setup(); await u.check(); await u.check(); expect([u.state.s, hits()]).toEqual(['ready', 1]) })
   it('leaves the same or an older version alone', async () => { for (const tag of ['v0.4.0', 'v0.3.0', 'nightly']) { const { u, hits } = await setup({ tag }); await u.check(); expect([u.state.s, hits()]).toEqual(['current', 0]) } })

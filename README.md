@@ -12,9 +12,9 @@ Get the zip for your system from
 [Releases](https://github.com/tristedw/hamdesk/releases) and unzip it somewhere
 you can write to, not Program Files.
 
-- **Windows**: run `Hamdesk.exe`. It isn't signed, so Windows may warn you.
+- **Windows**: run `HamDesk.exe`. It isn't signed, so Windows may warn you.
   More info, then Run anyway.
-- **Mac**: run `xattr -cr Hamdesk.app && codesign --force --deep -s - Hamdesk.app`
+- **Mac**: run `xattr -cr HamDesk.app && codesign --force --deep -s - HamDesk.app`
   once in Terminal, then open it. `arm64` is Apple chips, `x64` is Intel.
 - **Linux**: run `./hamdesk`. If the sandbox complains, run
   `sudo chown root chrome-sandbox && sudo chmod 4755 chrome-sandbox` in that

@@ -72,10 +72,10 @@ static DWORD WINAPI reader(LPVOID x) {
 static int mmtty(const char *exe, const char *more) {
   WNDCLASSA c = {0}; STARTUPINFOA si = {0}; char cmd[2048], dir[1024]; MSG m;
   msg = RegisterWindowMessageA("MMTTY");
-  c.lpfnWndProc = proc; c.hInstance = GetModuleHandleA(0); c.lpszClassName = "HamdeskLink";
+  c.lpfnWndProc = proc; c.hInstance = GetModuleHandleA(0); c.lpszClassName = "HamDeskLink";
   RegisterClassA(&c);
   /* a real window, broadcasts do not reach message only ones */
-  me = CreateWindowA("HamdeskLink", "Hamdesk link", WS_POPUP, 0, 0, 0, 0, 0, 0, c.hInstance, 0);
+  me = CreateWindowA("HamDeskLink", "HamDesk link", WS_POPUP, 0, 0, 0, 0, 0, 0, c.hInstance, 0);
   snprintf(cmd, sizeof cmd, "\"%s\" -r -h%lX %s", exe, (unsigned long)(ULONG_PTR)me, more);
   strncpy(dir, exe, sizeof dir - 1); dir[sizeof dir - 1] = 0; { char *p = strrchr(dir, '\\'); if (p) *p = 0; else dir[0] = 0; }
   si.cb = sizeof si;
@@ -132,7 +132,7 @@ static int lpt(const char *addr, const char *dir) {
   if (!d) d = LoadLibraryA("inpoutx64.dll");
   if (!d) { printf("E inpoutx64.dll was not found\n"); return 1; }
   o32 = (Out)(void *)GetProcAddress(d, "Out32"); i = (In)(void *)GetProcAddress(d, "Inp32"); ok = (Open)(void *)GetProcAddress(d, "IsInpOutDriverOpen");
-  if (!o32 || !i || (ok && !ok())) { printf("E the port driver did not start, run Hamdesk once as administrator\n"); return 1; }
+  if (!o32 || !i || (ok && !ok())) { printf("E the port driver did not start, run HamDesk once as administrator\n"); return 1; }
   set = pins; clock_on();
   out("H", 1);
   while (fgets(b, sizeof b, stdin)) {

@@ -19,6 +19,13 @@ export interface UpdateOpts {
 }
 interface Pending { version: string; root: string; tries: number; notes: string; url: string }
 const MAX = 1e9
+const OLD = 'Hamdesk.app'
+/** Up to 0.7.8 the Mac app was Hamdesk.app, and updates keep the name they find. Gives the new path when it had to be renamed. */
+export function respell(fs: typeof nodeFs, exe: string) {
+  const at = path.resolve(exe, '../../..'), dir = path.dirname(at), to = path.join(dir, 'HamDesk.app')
+  // the folder knows the real spelling, the path we were started with may not
+  try { if (path.basename(at).toLowerCase() !== OLD.toLowerCase() || !fs.readdirSync(dir).includes(OLD)) return ''; fs.renameSync(path.join(dir, OLD), to); return to } catch { return '' }
+}
 
 export class Updater {
   state: UpdateState = { s: 'idle' }
@@ -37,6 +44,8 @@ export class Updater {
   private set(s: UpdateState) { this.state = { ...s, at: Date.now(), done: this.state.done }; this.o.emit(this.state) }
   /** Where the app sits. On a Mac that is the .app itself, elsewhere the folder around the program. */
   private get mac() { return this.o.platform === 'darwin' ? path.resolve(this.o.exe, '../../..') : '' }
+  /** Same place, but an app still called Hamdesk.app gets the right spelling. */
+  private get to() { return path.basename(this.mac) === OLD ? path.join(this.dir, 'HamDesk.app') : this.mac }
   private get dir() { return path.dirname(this.mac || this.o.exe) }
 
   /** Call before anything opens. True means a new version is going in and the app should close, it comes back by itself. */
@@ -62,14 +71,14 @@ export class Updater {
       this.tidy()
       this.set({ s: 'checking' })
       const base = this.o.api ?? 'https://api.github.com'
-      const r = await fetch(`${base}/repos/${this.o.repo}/releases/latest`, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'Hamdesk', Accept: 'application/vnd.github+json' } })
+      const r = await fetch(`${base}/repos/${this.o.repo}/releases/latest`, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'HamDesk', Accept: 'application/vnd.github+json' } })
       if (r.status === 404) return this.set({ s: 'current', text: 'No releases out yet' })
       if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? 'GitHub is busy, try again in an hour' : `GitHub answered ${r.status}`)
       const rel = await r.json() as Release, version = verOf(rel.tag_name)
       if (!newer(version, this.o.version)) return this.set({ s: 'current' })
       const info = { version, notes: (rel.body ?? '').slice(0, 20000), url: rel.html_url }
       if (this.pend?.version === version) return this.set(this.pend.tries >= 2 ? { s: 'manual', ...info, text: 'It would not go in by itself.' } : { s: 'ready', ...info })
-      if (!this.canWrite()) return this.set({ s: 'manual', ...info, text: this.dir.includes('/AppTranslocation/') || this.dir.startsWith('/Volumes/') ? 'Move HamDesk to your Applications folder and it can update itself.' : 'Hamdesk may not change files in the folder it is in.' })
+      if (!this.canWrite()) return this.set({ s: 'manual', ...info, text: this.dir.includes('/AppTranslocation/') || this.dir.startsWith('/Volumes/') ? 'Move HamDesk to your Applications folder and it can update itself.' : 'HamDesk may not change files in the folder it is in.' })
       if (!this.o.auto() && !ask) return this.set({ s: 'found', ...info })
       await this.get(rel, info)
     } catch (e) {
@@ -89,7 +98,7 @@ export class Updater {
     if (a.size > MAX) throw new Error('The download is far too big')
     this.rm('ready.json'); this.pend = null; this.rm('new'); this.rm('get.zip')
     this.set({ s: 'getting', ...info, pct: 0 })
-    const r = await fetch(u, { headers: { 'User-Agent': 'Hamdesk' } })
+    const r = await fetch(u, { headers: { 'User-Agent': 'HamDesk' } })
     if (!r.ok || !r.body) throw new Error(`GitHub answered ${r.status}`)
     const h = createHash('sha256')
     let n = 0, pct = 0
@@ -112,14 +121,14 @@ export class Updater {
     if (!fs.existsSync(this.exeIn(root))) throw new Error('The download has no HamDesk in it')
     if (this.mac) {
       // not signed with an Apple account, so give it a local signature or an Apple chip will not start it
-      const app = path.join(root, 'Hamdesk.app'), run = promisify(execFile)
+      const app = path.join(root, 'HamDesk.app'), run = promisify(execFile)
       await run('/usr/bin/xattr', ['-cr', app]); await run('/usr/bin/codesign', ['--force', '--deep', '-s', '-', app])
     }
     this.pend = { ...info, root, tries: 0 }
     this.write('ready.json', this.pend)
     this.set({ s: 'ready', ...info })
   }
-  private exeIn(root: string) { return this.mac ? path.join(root, 'Hamdesk.app/Contents/MacOS/Hamdesk') : path.join(root, this.o.platform === 'win32' ? 'Hamdesk.exe' : 'hamdesk') }
+  private exeIn(root: string) { return this.mac ? path.join(root, 'HamDesk.app/Contents/MacOS/HamDesk') : path.join(root, this.o.platform === 'win32' ? 'HamDesk.exe' : 'hamdesk') }
 
   /** Leftovers from the last update. */
   private tidy() { if (!this.pend) for (const n of ['ready.json', 'new', 'get.zip', 'swap.cjs']) this.rm(n) }
@@ -138,7 +147,7 @@ export class Updater {
     const { fs } = this.o, p = this.pend!, root = p.root
     try {
       let items: [string, string][]
-      if (this.mac) items = [[path.join(root, 'Hamdesk.app'), path.basename(this.mac)]]
+      if (this.mac) items = [[path.join(root, 'HamDesk.app'), path.basename(this.to)]]
       else {
         // chrome-sandbox may have been given root rights by hand, a new copy would lose them
         const keep = (n: string) => { try { return n === 'chrome-sandbox' && !!(fs.statSync(path.join(this.dir, n)).mode & 0o4000) } catch { return false } }
@@ -146,7 +155,7 @@ export class Updater {
       }
       this.pend = { ...p, tries: p.tries + 1 }
       this.write('ready.json', this.pend)
-      const job: Job = { pid: process.pid, version: p.version, dir: this.dir, items, open, work: this.o.work, run: this.mac ? ['/usr/bin/open', '-n', this.mac] : [this.o.exe, ...this.o.args] }
+      const job: Job = { pid: process.pid, version: p.version, dir: this.dir, items, open, work: this.o.work, run: this.mac ? ['/usr/bin/open', '-n', this.to] : [this.o.exe, ...this.o.args] }
       this.write('job.json', job)
       fs.writeFileSync(this.at('swap.cjs'), this.o.swapper)
       const c = spawn(this.exeIn(root), [this.at('swap.cjs'), this.at('job.json')], { detached: true, stdio: 'ignore', cwd: this.o.work, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
