@@ -104,9 +104,12 @@ export const regPorts = (t: string) => [...t.matchAll(/^\s*(\S.*?)\s+REG_SZ\s+(C
 /** Virtual ports are not in the normal Windows list, but they are in the registry. */
 const allNames = () => new Promise<{ path: string; name: string }[]>(ok => { if (process.platform !== 'win32') return ok([]); execFile('reg', ['query', 'HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM'], { windowsHide: true, timeout: 4000 }, (e, t) => ok(e ? [] : regPorts(t))) })
 
-export async function listPorts() {
+/** Pro Micro and Leonardo boards, what the paddle keyer runs on. */
+export const isPad = (v = '', p = '') => /^(2341|2a03):[08]03[67]$|^1b4f:(92|f1)0[0-9a-f]$/i.test(`${v}:${p}`)
+
+export async function listPorts(): Promise<{ path: string; name: string; pad?: boolean }[]> {
   const [l, more] = await Promise.all([
-    import('serialport').then(({ SerialPort }) => SerialPort.list()).then(l => l.map(p => ({ path: p.path, name: [p.manufacturer, (p as { friendlyName?: string }).friendlyName].filter(Boolean).join(' ') })), () => []),
+    import('serialport').then(({ SerialPort }) => SerialPort.list()).then(l => l.map(p => ({ path: p.path, name: [p.manufacturer, (p as { friendlyName?: string }).friendlyName].filter(Boolean).join(' '), ...(isPad(p.vendorId, p.productId) ? { pad: true } : {}) })), () => []),
     allNames(),
   ])
   const n = (p: string) => +(/\d+$/.exec(p)?.[0] ?? 0)

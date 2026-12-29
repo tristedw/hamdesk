@@ -12,6 +12,8 @@ import { devices } from './audio.ts'
 import { RotorList } from './rotorset.tsx'
 import { PttSet } from './pttset.tsx'
 import { MicSet } from './micset.tsx'
+import { FarSet } from './farset.tsx'
+import { PaddleSet } from './paddleset.tsx'
 import { NoiseSet } from './noiseset.tsx'
 import { UpdateFoot, Updates } from './update.tsx'
 import { Part, PartCtx } from './part.tsx'
@@ -29,6 +31,13 @@ export function Txt({ v, set, type = 'text', ph, up, w, list }: { v: string | nu
 export const Num = ({ v, set, w }: { v: number; set: (n: number) => void; w?: number }) => <Txt v={v} w={w} set={t => set(num(t, v))} />
 const Sel = ({ v, o, set }: { v: string | number; o: readonly (readonly [string | number, string])[]; set: (v: string) => void }) => <select value={v} onChange={e => set(e.target.value)}>{o.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
 
+export function useDevs() {
+  const [d, setD] = useState<{ in: MediaDeviceInfo[]; out: MediaDeviceInfo[] }>({ in: [], out: [] })
+  useEffect(() => { const f = () => { devices().then(setD).catch(fail) }; f(); navigator.mediaDevices.addEventListener('devicechange', f); return () => navigator.mediaDevices.removeEventListener('devicechange', f) }, [])
+  return d
+}
+/** Shown where the station's own settings count, not ours. */
+const AtStation = ({ what }: { what: string }) => <><p>{what} is at the station you are connected to. Change it there.</p><div className="row"><button className="b" onClick={() => dlg('settings', 'remote')}>Station link</button></div></>
 export function usePorts() { const [p, setP] = useState<{ path: string; label: string }[]>([]); const load = () => { rpc.ports().then(x => setP(x.map(p => ({ path: p.path, label: p.name ? `${p.path}, ${p.name}` : p.path })))).catch(() => {}) }; useEffect(load, []); return [p, load] as const }
 export function Port({ v, set, ports, lines = false }: { v: PortCfg; set: (p: Partial<PortCfg>) => void; ports: { path: string; label: string }[]; lines?: boolean }) {
   return <><Fld l="Port"><select value={v.path} onChange={e => set({ path: e.target.value })}><option value="">Pick a port</option>{v.path && !ports.some(p => p.path === v.path) && <option>{v.path}</option>}{ports.map(p => <option key={p.path} value={p.path}>{p.label || p.path}</option>)}</select></Fld>
@@ -60,7 +69,7 @@ export function Radio({ s, set, simple = false }: { s: Settings; set: Set2; simp
   const [ports, load] = usePorts(), rs = useS(x => x.radios), n = s.so === 'SO2R' ? 2 : 1
   return <>
     <Part t="Connection" bare>{!simple && <><Fld l="How you operate"><Seg v={s.so} o={[['SO1V', 'One radio'], ['SO2V', 'One radio, both VFOs'], ['SO2R', 'Two radios']]} set={v => set(x => { x.so = v })} /></Fld></>}
-    {(n === 2 ? [0, 1] : [0]).map(i => { const r = s.rigs[i], up = (p: Partial<RigCfg>) => set(x => { Object.assign(x.rigs[i], p) }), net = r.kind === 'flex' || r.kind === 'tci' || r.kind === 'hamlib', ser = r.kind !== 'none' && r.kind !== 'sim' && !net
+    {s.far.on ? <AtStation what="The radio" /> : <>{(n === 2 ? [0, 1] : [0]).map(i => { const r = s.rigs[i], up = (p: Partial<RigCfg>) => set(x => { Object.assign(x.rigs[i], p) }), net = r.kind === 'flex' || r.kind === 'tci' || r.kind === 'hamlib', ser = r.kind !== 'none' && r.kind !== 'sim' && !net
       return <section key={i} className="col" style={{ gap: 11 }}><h3 className="row">{n === 2 ? `Radio ${i + 1}` : 'Radio'}{r.kind !== 'none' && <span className={'lamp' + (rs[i]?.connected ? ' on' : ' bad')} style={{ fontWeight: 400 }}><i />{rs[i]?.connected ? `Connected on ${(rs[i].freqA / 1000).toFixed(1)}` : rs[i]?.error || 'Not answering yet'}</span>}</h3>
         <div className="form"><Fld l="Model" w2><select value={r.kind === 'none' ? '' : r.model} onChange={e => { const m = RIGS.find(x => x.name === e.target.value); if (!m) return up({ kind: 'none', model: '' }); set(x => { const y = x.rigs[i]; y.kind = m.kind; y.model = m.name; y.name = m.name.replace(/ \(.*/, ''); if (m.civ) y.civ = m.civ; if (m.baud) y.port.baud = m.baud; y.port.stop = m.stop ?? 1; if (m.x === '450') y.port.rts = 'on'; else if (y.port.rts === 'on') y.port.rts = 'off'; if (m.kind === 'flex') y.tcpPort = 4992; if (m.kind === 'tci') y.tcpPort = 40001; if (m.kind === 'hamlib') y.tcpPort = 4532 + i }) }}><option value="">No radio, I type the frequency</option>{RIGS.map(m => <option key={m.name}>{m.name}</option>)}</select></Fld>
           {r.kind === 'sim' && i === 0 && <><Chk l="Practice pileup, callers answer my CQ in CW" v={s.pile.on} set={v => set(x => { x.pile.on = v })} />{s.pile.on && <><Fld l="Most callers at once"><Num v={s.pile.most} set={v => set(x => { x.pile.most = Math.min(12, Math.max(1, v)) })} /></Fld><Fld l="Slowest, WPM"><Num v={s.pile.slow} set={v => set(x => { x.pile.slow = v })} /></Fld><Fld l="Fastest, WPM"><Num v={s.pile.fast} set={v => set(x => { x.pile.fast = Math.max(v, x.pile.slow) })} /></Fld><Fld l="Band noise, 0 to 100"><Num v={s.pile.noise} set={v => set(x => { x.pile.noise = Math.min(100, Math.max(0, v)) })} /></Fld></>}</>}
@@ -70,7 +79,7 @@ export function Radio({ s, set, simple = false }: { s: Settings; set: Set2; simp
           {!simple && r.kind !== 'none' && <><Fld l="Ask the radio every"><Sel v={r.poll} o={[[50, '50 ms'], [100, '100 ms'], [200, '200 ms'], [500, '500 ms'], [1000, '1 second']]} set={v => up({ poll: +v })} /></Fld><Fld l="Transverter offset, MHz"><Num v={r.offset / 1e6} set={v => up({ offset: Math.round(v * 1e6) })} /></Fld><Fld l="Narrow filter command"><Txt v={r.filterNarrow} ph="Blank for the usual one" set={v => up({ filterNarrow: v })} /></Fld><Fld l="Wide filter command"><Txt v={r.filterWide} set={v => up({ filterWide: v })} /></Fld></>}</div>
         {!net && r.kind !== 'sim' && r.kind !== 'icom' && <Find i={i} path={r.port.path} set={set} />}
         {r.kind === 'icom' && !simple && <Chk l="Show the radio scope in Spectrum" v={r.scope} set={v => up({ scope: v })} />}</section> })}
-    <div className="row"><button className="b" onClick={load}>Look for ports again</button><button className="b" onClick={() => { rpc.restartRadios() }}>Reconnect</button></div></Part>
+    <div className="row"><button className="b" onClick={load}>Look for ports again</button><button className="b" onClick={() => { rpc.restartRadios() }}>Reconnect</button></div></>}</Part>
     {!simple && <Part t="Push to talk"><div className="form">{(n === 2 ? [0, 1] : [0]).map(i => <Fld key={i} l={n === 2 ? `Radio ${i + 1} goes into transmit` : 'The radio goes into transmit'}><Sel v={s.ptt[i]} o={[['cat', 'By radio command'], ['DTR', 'DTR line'], ['RTS', 'RTS line'], ['lpt', 'Printer port'], ['none', 'VOX or none']]} set={v => set(x => { x.ptt[i] = v as never })} /></Fld>)}</div><PttSet s={s} set={set} /></Part>}
     {!simple && <Part t="Remote mic"><MicSet s={s} set={set} /></Part>}
     {!simple && <Part t="Auto mode"><Chk l="Set mode and filter from the part of the band I am in" v={s.auto.on} set={v => set(x => { x.auto.on = v })} />
@@ -86,7 +95,7 @@ export function Radio({ s, set, simple = false }: { s: Settings; set: Set2; simp
 
 export function Cw({ s, set, simple = false }: { s: Settings; set: Set2; simple?: boolean }) {
   const [ports] = usePorts(), n = s.so === 'SO2R' && !simple ? [0, 1] : [0]
-  return <><Part t="Keyer" bare>{n.map(i => { const k = s.keyers[i], up = (p: Partial<KeyerCfg>) => set(x => { Object.assign(x.keyers[i], p) }); return <section key={i} className="col" style={{ gap: 11 }}><h3>{n.length > 1 ? `CW on radio ${i + 1}` : 'How CW is sent'}</h3><div className="form"><Fld l="Keyer" w2><Sel v={k.kind} o={[['none', 'Not set up'], ['winkeyer', 'WinKeyer (K1EL, or built into an interface)'], ['cat', 'The radio sends it by command'], ['line', 'A serial port line keys the radio'], ['lpt', 'A printer port'], ['cwdaemon', 'cwdaemon over the network']]} set={v => up({ kind: v as never })} /></Fld>
+  return <><Part t="Keyer" bare>{s.far.on ? <AtStation what="CW keying" /> : n.map(i => { const k = s.keyers[i], up = (p: Partial<KeyerCfg>) => set(x => { Object.assign(x.keyers[i], p) }); return <section key={i} className="col" style={{ gap: 11 }}><h3>{n.length > 1 ? `CW on radio ${i + 1}` : 'How CW is sent'}</h3><div className="form"><Fld l="Keyer" w2><Sel v={k.kind} o={[['none', 'Not set up'], ['winkeyer', 'WinKeyer (K1EL, or built into an interface)'], ['cat', 'The radio sends it by command'], ['line', 'A serial port line keys the radio'], ['lpt', 'A printer port'], ['cwdaemon', 'cwdaemon over the network']]} set={v => up({ kind: v as never })} /></Fld>
     {(k.kind === 'winkeyer' || k.kind === 'line') && <Port v={k.port} ports={ports} set={p => set(x => { Object.assign(x.keyers[i].port, p) })} />}{k.kind === 'line' && <><Fld l="Key on"><Sel v={k.line} o={[['DTR', 'DTR'], ['RTS', 'RTS']]} set={v => up({ line: v as never })} /></Fld><Fld l="PTT on"><Sel v={k.pttLine} o={[['none', 'None'], ['DTR', 'DTR'], ['RTS', 'RTS']]} set={v => up({ pttLine: v as never })} /></Fld></>}{k.kind === 'cwdaemon' && <><Fld l="Address"><Txt v={k.host} set={v => up({ host: v })} /></Fld><Fld l="Port"><Num v={k.tcpPort} set={v => up({ tcpPort: v })} /></Fld></>}
     {!simple && k.kind !== 'none' && k.kind !== 'cat' && <><Fld l="PTT lead, ms"><Num v={k.lead} set={v => up({ lead: v })} /></Fld><Fld l="PTT tail, ms"><Num v={k.tail} set={v => up({ tail: v })} /></Fld><Fld l="Weight"><Num v={k.weight} set={v => up({ weight: v })} /></Fld></>}
     {!simple && k.kind === 'winkeyer' && <><Fld l="Paddle"><Sel v={k.paddle} o={[['iambicB', 'Iambic B'], ['iambicA', 'Iambic A'], ['ultimatic', 'Ultimatic'], ['bug', 'Bug']]} set={v => up({ paddle: v as never })} /></Fld><Fld l="Output"><Sel v={k.out} o={[[1, 'Radio 1'], [2, 'Radio 2']]} set={v => up({ out: +v as 1 })} /></Fld><Fld l="Sidetone, Hz"><Num v={k.sidetone} set={v => up({ sidetone: v })} /></Fld></>}</div>
@@ -200,10 +209,10 @@ function Plan({ s, set }: { s: Settings; set: Set2 }) {
 type Page = (p: { s: Settings; set: Set2 }) => React.ReactNode
 /** Pages in groups, by what you would be doing when you need them. */
 const PAGES: [string, [string, string, Page][]][] = [
-  ['Station', [['station', 'Call and address', Station], ['radio', 'Radio', Radio], ['cw', 'CW', Cw], ['audio', 'Sound', Audio], ['rotors', 'Rotors and antennas', Rotors]]],
+  ['Station', [['station', 'Call and address', Station], ['radio', 'Radio', Radio], ['cw', 'CW', Cw], ['paddle', 'Paddle keyer', PaddleSet], ['audio', 'Sound', Audio], ['rotors', 'Rotors and antennas', Rotors]]],
   ['Operating', [['enter', 'Enter key and logging', Enter2], ['digi', 'Digital', Digi], ['spots', 'Spots', Spots], ['keys', 'Shortcuts', KeysPage]]],
   ['This app', [['look', 'Looks and screens', LookPage], ['access', 'Accessibility', Ease], ['files', 'Files and data', Files], ['updates', 'Updates', Updates]]],
-  ['Other computers', [['team', 'Team network', Team], ['share', 'Scores and programs', Share]]],
+  ['Other computers', [['remote', 'Remote station', FarSet], ['team', 'Team network', Team], ['share', 'Scores and programs', Share]]],
 ]
 function LookPage({ s, set }: { s: Settings; set: Set2 }) { return <><Part t="Looks"><Look s={s} set={set} /></Part><Part t="Screens"><Screens s={s} set={set} /></Part></> }
 const ALL = PAGES.flatMap(g => g[1]), OLD: Record<string, string> = { plan: 'spots/Band plan' }
@@ -219,7 +228,7 @@ function read(id: string, s: Settings): { parts: string[]; hits: Hit[] } {
     return { parts: parts.map(p => p.dataset.part!), hits }
   } catch { return { parts: [], hits: [{ page: id, part: '', label: title, in: '' }] } }
 }
-const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', spots: 'cluster dx rbn' }
+const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', paddle: 'remote cw keyer iambic pro micro arduino sidetone usb rustdesk', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', remote: 'rustdesk tunnel server away client operate from home', spots: 'cluster dx rbn' }
 export function findSettings(q: string, s: Settings): Hit[] {
   const w = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (!w.length) return []

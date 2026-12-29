@@ -9,7 +9,7 @@ export function micStart() {
   const line = new Line(), live = new Set<AudioBufferSourceNode>()
   const stop = () => { for (const s of live) try { s.stop() } catch { /* done */ } live.clear(); g?.disconnect(); g = null; nr = 0; line.reset() }
   on('mic', m => {
-    const a = get().set.audio, dev = a.voiceOut[m.nr - 1]
+    const a = get().set.audio, dev = (m.digi ? a.digiOut : a.voiceOut)[m.nr - 1]
     if (!m.d || !dev) return stop()
     const c = out(dev)
     if (!g || nr !== m.nr) { stop(); nr = m.nr; g = c.createGain(); if (a.pan) { const p = c.createStereoPanner(); p.pan.value = nr === 2 ? 1 : -1; g.connect(p).connect(c.destination) } else g.connect(c.destination) }

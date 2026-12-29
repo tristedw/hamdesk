@@ -8,6 +8,7 @@ import { SCREENS, panels } from './layout.ts'
 import { whereAmI } from './say.ts'
 import { seek } from './seek.ts'
 import * as noise from './noise.ts'
+import { PaddleKeys } from '../core/station.ts'
 
 export interface Action { id: string; label: string; group: string; keys?: string[]; entry?: boolean; run: () => void; words?: string }
 const i = () => get().act, o = () => (two() ? 1 - get().act : get().act), nr = () => radioNr(i())
@@ -214,6 +215,14 @@ export function combo(e: KeyboardEvent) {
 }
 let held = false
 /** The talk key. A hold ends when the key goes up or the window loses focus. */
+const paddle = new PaddleKeys(e => { rpc.paddle(radioNr(get().act), e).catch(fail) })
+/** The paddle keyer types its dits and dahs as keys. With a station connected they go there. */
+export function onPaddle(e: KeyboardEvent) {
+  const s = get()
+  if (!s.set.far.on || e.repeat || (s.set.talk.key && e.code === s.set.talk.key)) return
+  if (paddle.key(e.code, e.key, e.type === 'keydown')) { e.preventDefault(); e.stopImmediatePropagation() }
+}
+export const paddleOff = () => paddle.clear()
 export function onTalk(e: KeyboardEvent) {
   const t = get().set.talk
   if (!t.key || e.code !== t.key) return

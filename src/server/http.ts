@@ -16,7 +16,8 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
   const token = o.token ?? randomBytes(24).toString('base64url')
   const socks = new Set<WebSocket>()
   const hub = new Hub(o.dir, o.data, o.version, (k, v) => { if (!socks.size) return; const s = JSON.stringify([k, v]); for (const w of socks) if (w.readyState === 1 && !(k === 'scope' && w.bufferedAmount > 200000)) w.send(s) })
-  hub.ui0 = o.ui; hub.applyMic()
+  hub.ui0 = o.ui; hub.applyMic(); hub.applyHost()
+  hub.toWindow = d => { for (const w of socks) if (w.readyState === 1 && w.bufferedAmount < 200000) w.send(d) }
   const same = (a?: string | null) => { if (!a) return false; const x = Buffer.from(a), y = Buffer.from(token); return x.length === y.length && timingSafeEqual(x, y) }
   let port = 0
   const okHost = (r: http.IncomingMessage) => [`127.0.0.1:${port}`, `localhost:${port}`].includes(r.headers.host ?? '')
@@ -53,7 +54,8 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
       if (nm) return noiseSocket(w, path.join(nm[1] === 'own' ? o.dir : o.data, 'noise'), nm[2])
       socks.add(w)
       w.on('close', () => { socks.delete(w); hub.left() })
-      w.on('message', async d => {
+      w.on('message', async (d, bin) => {
+        if (bin) { hub.sound(d as Buffer); return }
         let id = 0
         try {
           const [n, name, args] = JSON.parse(d.toString()) as [number, keyof Api, unknown[]]

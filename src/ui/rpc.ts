@@ -10,11 +10,18 @@ let upCb: (up: boolean) => void = () => {}
 
 export const on = <K extends keyof Events>(k: K, f: (v: Events[K]) => void) => { let s = subs.get(k); if (!s) subs.set(k, (s = new Set())); s.add(f as (v: never) => void); return () => { s.delete(f as (v: never) => void) } }
 
+let bin: (d: ArrayBuffer) => void = () => {}
+/** Sound comes and goes as plain bytes, not as calls. */
+export const onBin = (f: typeof bin) => { bin = f }
+export const sendBin = (d: Uint8Array) => { if (ws?.readyState === 1 && ws.bufferedAmount < 200000) ws.send(d as Uint8Array<ArrayBuffer>) }
+
 export function connect(up: (up: boolean) => void) {
   upCb = up
   ws = new WebSocket(location.origin.replace(/^http/, 'ws'))
+  ws.binaryType = 'arraybuffer'
   ws.onopen = () => upCb(true)
   ws.onmessage = e => {
+    if (typeof e.data !== 'string') { bin(e.data); return }
     const [k, a, b] = JSON.parse(e.data)
     if (k === '$' || k === '!') { const w = wait.get(a); wait.delete(a); if (k === '$') w?.ok(b); else w?.no(new Error(b)); return }
     subs.get(k)?.forEach(f => f(a as never))

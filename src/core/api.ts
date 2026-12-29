@@ -7,13 +7,14 @@ import type { RotorLine, RotorState } from './rotor.ts'
 import type { WsMsg } from './wsjt.ts'
 import type { Meter, PanelState, SeekState } from './control.ts'
 import type { UpdateState } from './update.ts'
+import type { FarState, HostState, PaddleState } from './station.ts'
 
 export interface Boot {
   version: string; platform: string; settings: Settings; logs: LogInfo[]; counts: Record<string, number>
   cur: { info: LogInfo; qsos: Qso[]; qtcs: Qtc[] } | null
   spots: StoredSpot[]; radios: RadioState[]; peers: PeerInfo[]; skeds: Sked[]; nodes: NodeState[]; hist: { src: string; n: number }[]
   rotors: RotorState[]; rotorLog: Record<string, RotorLine[]>
-  udcs: { id: string; txt: string; secs: string[] }[]; scp: number; worked: number; me: string; dir: string; wwv: Wwv | null; update: UpdateState; panels: PanelState[]
+  udcs: { id: string; txt: string; secs: string[] }[]; scp: number; worked: number; me: string; dir: string; wwv: Wwv | null; update: UpdateState; panels: PanelState[]; host: HostState; far: FarState; paddle: PaddleState
 }
 export interface Events {
   boot: Boot
@@ -49,10 +50,18 @@ export interface Events {
   /** someone started talking, stop anything the window is playing */
   hush: { nr: number }
   /** a block of voice from another computer, or its end when there is no sound in it */
-  mic: { nr: number; d?: string }
+  mic: { nr: number; d?: string; /** data mode sound */ digi?: boolean }
   tune: { nr: number; freq: number }
   panel: PanelState
   meter: Meter
   seek: SeekState
   update: UpdateState
+  /** someone else is using this station */
+  host: HostState
+  /** our link to a station */
+  far: FarState
+  /** the remote CW keyer */
+  paddle: PaddleState
+  padKey: boolean
+  padText: string
 }

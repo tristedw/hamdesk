@@ -11,7 +11,7 @@ import type { Boot, Events } from '../core/api.ts'
 import type { CallHist, LogInfo, Qso, Qtc, RadioState, Sked, Spot } from '../core/types.ts'
 import { shownMode } from '../core/types.ts'
 import { DEFAULTS } from '../core/messages.ts'
-import { defaults, merge, RIGS, TALK_KEYS, type Settings } from '../core/settings.ts'
+import { defaults, merge, RIGS, TALK_KEYS, type RigCfg, type Settings } from '../core/settings.ts'
 import { Cty, type BigCty } from '../core/cty.ts'
 import { LogEngine } from '../core/engine.ts'
 import { contestById } from '../core/contests.ts'
@@ -31,6 +31,11 @@ import { parseSpot, parseWwv, type Wwv } from '../core/spots.ts'
 import { wsFreeText, wsHalt, wsHighlight, wsReply, type RawDecode } from '../core/wsjt.ts'
 import { HoldKey } from './holdkey.ts'
 import { RemoteMic } from './remotemic.ts'
+import { Host } from './host.ts'
+import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
+import { Paddle, canPaddle } from './paddle.ts'
+import { PaddleBox } from './paddlebox.ts'
+import { RX, fitFar, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
 import { makeKeyer, type Keyer } from './keyer.ts'
@@ -60,6 +65,7 @@ interface UiState { focus: number; active: number; run: boolean[]; caption: stri
 /** marks a contact that came from the other logger, so it does not go back there */
 const EXT = 'bridge'
 
+const NOBOX: PaddleState = { s: 'off', v: {}, fw: 0, wait: 0, takes: false }
 export class Hub {
   store: Store
   set: Settings
@@ -97,7 +103,9 @@ export class Hub {
   /** set by the desktop shell, not there without a window */
   updater?: Updater
 
-  constructor(public dir: string, private data: string, public version: string, public emit: Emit) {
+  emit: Emit
+  constructor(public dir: string, private data: string, public version: string, tell: Emit) {
+    this.emit = (k, v) => { tell(k, v); this.host?.hear(k, v) }
     for (const d of ['', 'wav', 'wav/letters', 'rec', 'backups', 'files']) fs.mkdirSync(path.join(dir, d), { recursive: true })
     this.store = new Store(path.join(dir, 'hamdesk.db'))
     this.set = merge(defaults(DEFAULTS), this.store.get('settings'))
@@ -134,7 +142,7 @@ export class Hub {
   boot(): Boot {
     return {
       version: this.version, platform: process.platform, settings: this.set, logs: this.store.logs(), counts: this.store.counts(), cur: this.curData(), spots: [...this.spots.m.values()], radios: this.radios(), peers: this.peers(), skeds: this.store.skeds(), nodes: [...this.nodes.values()].map(n => n.state),
-      hist: this.store.histNames(), udcs: this.udcs(), scp: this.scp.length, worked: 0, me: this.me, dir: this.dir, wwv: this.wwv, update: this.updater?.state ?? { s: 'off' }, panels: [1, 2].map(n => this.panel(n)), rotors: [...this.rotors.values()].map(r => r.s), rotorLog: Object.fromEntries([...this.rotors].map(([id, r]) => [id, r.lines])),
+      hist: this.store.histNames(), udcs: this.udcs(), scp: this.scp.length, worked: 0, me: this.me, dir: this.dir, wwv: this.wwv, update: this.updater?.state ?? { s: 'off' }, panels: [1, 2].map(n => this.panel(n)), host: this.hostState, far: this.far?.s ?? { s: 'off' }, paddle: this.box?.s ?? NOBOX, rotors: [...this.rotors.values()].map(r => r.s), rotorLog: Object.fromEntries([...this.rotors].map(([id, r]) => [id, r.lines])),
     }
   }
   private udcs() { return this.store.udcs().map(u => ({ ...u, secs: JSON.parse(u.secs) as string[] })) }
@@ -175,7 +183,7 @@ export class Hub {
   }
 
   // ---- hardware
-  applyAll() { this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors() }
+  applyAll() { this.applyFar(); this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors(); this.applyPaddle() }
 
   private putMode(nr: number, mode: string) { const r = this.rigs[nr - 1]; const g = group(mode); const m = mode === 'SSB' ? ssbMode(this.radios()[nr - 1].freqA) : mode; if (r) { const hw = g === 'DG' && m !== 'RTTY' ? this.set.digi.dataMode : m; const send = this.set.digi.engine === 'builtin' && this.set.digi.fsk[nr - 1].kind === 'afsk' && m === 'RTTY' && this.set.ptt[nr - 1] !== 'none' ? 'LSB' : hw; r.s.soft = send !== m ? [m, send] : undefined; r.setMode(send, g === 'DG' && (send === 'USB' || send === 'LSB')); this.emit('radio', r.s) } else { this.manual[nr - 1].mode = m; this.emit('radio', { ...this.manual[nr - 1] }) } }
   private autos: (AutoBand | null)[] = [null, null]
@@ -183,7 +191,7 @@ export class Hub {
     return new AutoBand(r, {
       set: () => this.set.auto,
       part: hz => { const d = this.eng?.def; return partOf(hz, this.set.plan, d?.modes, d?.digi ?? (!d || d.kind === 'general' ? undefined : 'RTTY')) },
-      busy: () => r.still || r.s.ptt || this.txNow[nr - 1] || this.talking === nr,
+      busy: () => r.still || r.s.ptt || this.txNow[nr - 1] || this.talking === nr || !!this.host?.guest,
       mode: m => this.putMode(nr, m), tell: () => this.emit('radio', r.s),
     })
   }
@@ -192,11 +200,11 @@ export class Hub {
     this.autos.forEach(a => a?.close())
     this.talkEnd()
     this.seeks.forEach(x => x?.stop()); this.seeks = [null, null]
-    this.fsk.forEach(f => f?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); this.foot?.close(); this.foot = undefined
+    this.paddles.forEach(p => p?.stop()); this.paddles = [null, null]; this.fsk.forEach(f => f?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); this.foot?.close(); this.foot = undefined
     const s = this.set
     this.rigs = [0, 1].map(i => {
       if (i === 1 && s.so !== 'SO2R') return null
-      const c = s.rigs[i], r = makeRig(i + 1, c, RIGS.find(x => x.name === c.model)?.x)
+      const c = s.rigs[i], r = c.kind === 'station' ? this.far && this.farRig(i + 1, c, this.far) : makeRig(i + 1, c, RIGS.find(x => x.name === c.model)?.x)
       if (!r) { this.emit('radio', this.idle(i)); return null }
       r.on('state', st => { this.emit('radio', st); this.mic?.state(); this.radioUdp(false) })
       r.on('scope', x => this.emit('scope', { nr: i + 1, ...x }))
@@ -211,7 +219,7 @@ export class Hub {
       const a = s.keyers[0], b = s.keyers[1]
       // one winkeyer can feed both radios
       if (i === 1 && b.kind === 'winkeyer' && a.kind === 'winkeyer' && b.port.path === a.port.path) return this.keyers[0]
-      const k = s.keyers[i].kind === 'lpt' ? new LptKeyer(s.keyers[i], () => this.lpt) : makeKeyer(s.keyers[i], () => this.rigs[i])
+      const k = s.keyers[i].kind === 'station' ? this.far && this.farKeyer(i + 1, this.far) : s.keyers[i].kind === 'lpt' ? new LptKeyer(s.keyers[i], () => this.lpt) : makeKeyer(s.keyers[i], () => this.rigs[i])
       if (k) { k.wpm = s.cw.wpm; k.onSpeed = wpm => this.emit('wpm', { nr: i + 1, wpm }); k.onBreak = () => this.emit('tx', { nr: i + 1, on: false, text: '' }) }
       return k
     })
@@ -263,7 +271,7 @@ export class Hub {
     // leave the ones that did not change alone, they may be turning
     for (const [id, r] of this.rotors) if (JSON.stringify(r.c) !== JSON.stringify(s.rotors.find(c => c.id === id))) { r.close(); this.rotors.delete(id) }
     for (const c of s.rotors) {
-      const r = this.rotors.has(c.id) ? null : makeRotor(structuredClone(c))
+      const r = this.rotors.has(c.id) ? null : c.far ? this.far && new FarRotor(structuredClone(c), this.far) : makeRotor(structuredClone(c))
       if (!r) continue
       r.on('state', x => this.emit('rotor', x)); r.on('log', line => this.emit('rotorLog', { id: c.id, line })); this.rotors.set(c.id, r)
     }
@@ -375,6 +383,7 @@ export class Hub {
     if (this.talking && (!nr || nr === this.talking)) this.talkEnd()
     this.seeks.forEach((s, i) => { if (!nr || nr === i + 1) s?.stop() })
     this.simId++
+    this.paddles.forEach((p, i) => { if (!nr || nr === i + 1) { p?.stop(); this.paddles[i] = null } })
     for (const i of [0, 1]) if (!nr || nr === i + 1) { this.keyers[i]?.stop(); this.fsk[i]?.stop(); if (this.txNow[i]) { this.pttRaw(i + 1, false); this.mark(i + 1, false) } }
     this.fldigi?.stop(); this.mmtty.forEach((m, i) => { if (!nr || nr === i + 1) m?.stop() })
   }
@@ -422,6 +431,116 @@ export class Hub {
     // ask once more if the radio missed it
     const r = this.rigs[nr - 1]
     setTimeout(() => { if (r && r === this.rigs[nr - 1] && r.s.ptt && !this.talking && !this.txNow[nr - 1]) this.pttRaw(nr, false) }, 1000).unref()
+  }
+
+  // ---- this radio for another computer
+  host: Host | null = null
+  private hostState: HostState = { on: false, up: false, guest: '', since: 0 }
+  private tellHost(p: Partial<HostState>) { this.hostState = { ...this.hostState, ...p }; this.emit('host', this.hostState); this.boxAim() }
+  private snap(): Snap {
+    const n = this.set.so === 'SO2R' ? 2 : 1, s = this.set
+    return { call: s.station.call, send: s.host.send, so: s.so, rigs: s.rigs.slice(0, n).map(c => ({ name: c.name, model: c.model, on: c.kind !== 'none' })), radios: this.radios().slice(0, n), panels: Array.from({ length: n }, (_, i) => this.panel(i + 1)), rotors: [...this.rotors.values()].map(r => ({ c: r.c, s: r.s, lines: r.lines })) }
+  }
+  applyHost() {
+    this.host?.close(); this.host = null
+    const h = this.set.host
+    this.tellHost({ on: h.on, up: false, guest: '', since: 0, why: undefined })
+    if (!h.on || this.set.far.on) return
+    if (!h.key) { this.set = { ...this.set, host: { ...h, key: randomBytes(18).toString('base64url') } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
+    const a = this.api, sends = (nr: number, id: string) => { if ((this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && !this.set.host.send) throw new Error('The station only lets you listen') }
+    this.host = new Host(h.port, this.set.host.key, {
+      version: this.version, snap: () => this.snap(), send: () => this.set.host.send, limit: () => Math.min(600, Math.max(5, this.set.talk.limit)),
+      no: (nr, how) => {
+        const r = this.radios()[nr - 1], g = group(r.mode)
+        if (!this.rigs[nr - 1] || !r.connected) return 'The radio at the station is not connected'
+        if (this.talking || (this.txNow[nr - 1] && !this.host?.sends)) return 'The station is already sending'
+        if (how === 'cw' ? g !== 'CW' : g === 'CW') return `The radio is in ${r.mode}. Pick the right mode first`
+        if (how === 'ptt' && !this.set.audio[g === 'DG' ? 'digiOut' : 'voiceOut'][nr - 1]) return 'At the station, pick where sound plays to the radio first: Settings, Sound'
+        return ''
+      },
+      ptt: (nr, on) => this.ptt(nr, on, on ? 'Remote' : ''), busy: nr => this.txNow[nr - 1], stop: nr => this.stopTx(nr),
+      play: (nr, d) => this.emit('mic', { nr, digi: group(this.radios()[nr - 1].mode) === 'DG', d: d?.toString('base64') }), state: x => this.tellHost(x),
+      calls: {
+        freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, hush: a.hush, power: a.power, watch: a.watch,
+        ctl: (nr: number, id: string, v: number) => { sends(nr, id); return a.ctl(nr, id, v) }, ctlDo: (nr: number, id: string) => { sends(nr, id); return a.ctlDo(nr, id) },
+        seek: a.seek, seekStop: a.seekStop, memRead: a.memRead, memWrite: a.memWrite, memRecall: a.memRecall, menuRead: a.menuRead, menuWrite: a.menuWrite, rotorAct: a.rotorAct, speed: a.speed, tuneCw: a.tuneCw,
+        cw: (nr: number, t: string, wpm: number) => { if (wpm >= 5 && wpm <= 60) a.speed(nr, wpm); return this.cw(nr, String(t).slice(0, 400)) },
+        paddle: (nr: number, e: El, lead: number) => this.paddle(nr, e, lead),
+      },
+    }, e => this.alert('warn', e))
+  }
+  /** Sound blocks from our own window: the radio's sound for a guest, or ours for the station's radio. */
+  sound(d: Buffer) { if (d[0] === RX) this.host?.rx(d); else this.far?.tx(d) }
+  /** set by the server, sends sound to the window */
+  toWindow: (d: Buffer) => void = () => {}
+
+  // ---- a radio at another computer
+  far: Far | null = null
+  private farRig(nr: number, c: RigCfg, f: Far) { const r = new FarRig(nr, c, f); r.onNo = w => this.farNo(nr, w); return r }
+  private farKeyer(nr: number, f: Far) { const k = new FarKeyer(this.set.keyers[nr - 1], nr, f); k.onNo = w => this.farNo(nr, w); return k }
+  private farNo(nr: number, why: string) { if (this.txNow[nr - 1]) { this.emit('hush', { nr }); this.stopTx(nr) } if (why) this.alert('warn', why) }
+  private applyFar() {
+    this.far?.close(); this.far = null
+    const c = this.set.far
+    if (!c.on || !c.key) { this.emit('far', { s: 'off' }); return }
+    const f = this.far = new Far({ host: c.host || '127.0.0.1', port: c.port, key: c.key, name: this.name, version: this.version })
+    let was: FarState['s'] = 'wait', asked = false
+    f.on('state', s => {
+      this.emit('far', s); this.boxAim()
+      if (was === 'on' && s.s !== 'on') for (const nr of [1, 2]) this.farNo(nr, '')
+      was = s.s
+      if (s.shut && !asked && this.set.far.auto && this.set.far.rustdesk) { asked = true; this.openTunnel() }
+      if (s.s === 'on') asked = true
+    })
+    f.on('snap', x => { const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s) })
+    f.on('halt', (nr, why) => this.farNo(nr, why)); f.on('why', w => this.alert('warn', w))
+    f.on('rx', d => this.toWindow(d))
+    f.on('ev', (k, v) => {
+      if (k === 'seek') this.emit('seek', v as Events['seek'])
+      else if (k === 'tx') { const t = v as Events['tx']; if (!this.txNow[t.nr - 1] && (!t.on || t.text === 'Paddle')) this.emit('tx', t) }
+    })
+  }
+  /** Asks RustDesk to open its tunnel window. It keeps the tunnels and the password from last time. */
+  openTunnel() {
+    const id = this.set.far.rustdesk.replace(/\s/g, '')
+    if (!/^[\w.@-]{3,60}$/.test(id)) throw new Error('Fill in the RustDesk ID of the station first')
+    const url = `rustdesk://port-forward/${id}`, [c, a] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
+    spawn(c, a, { stdio: 'ignore', detached: true }).on('error', () => this.alert('warn', 'RustDesk did not open. Open its tunnel by hand.')).unref()
+  }
+
+  // ---- paddle
+  private box: PaddleBox | null = null
+  private boxUp = false
+  private boxSaid = 0
+  private applyPaddle() {
+    this.box?.close(); this.box = null; this.boxUp = false
+    const c = this.set.paddle
+    this.emit('paddle', NOBOX)
+    if (!c.on || !c.path) return
+    const b = this.box = new PaddleBox(c.path)
+    b.on('state', s => { const was = this.boxUp; this.boxUp = s.s === 'on'; this.emit('paddle', s); if (this.boxUp && !was) { this.boxAim(); this.boxSpeed() } })
+    b.on('key', d => this.emit('padKey', d)); b.on('text', t => this.emit('padText', t))
+    b.on('el', e => { try { this.padEl(this.ui.active, e) } catch (x) { if (Date.now() - this.boxSaid > 4000) { this.boxSaid = Date.now(); this.alert('warn', (x as Error).message) } } })
+  }
+  /** The paddle is only ours while it can reach a radio. Otherwise the keyer types, so keying through a remote desktop still works. */
+  private boxAim() { this.box?.take(this.set.paddle.use && !this.host?.guest && (this.set.far.on ? !!this.far?.up && !!this.far.s.send : canPaddle(this.keyers[0]))) }
+  private boxSpeed() { if (this.set.paddle.sync && this.box?.s.s === 'on' && this.wpm >= 5 && this.wpm <= 50 && this.box.s.v.W !== this.wpm) this.box.set('W', this.wpm, false) }
+  private padEl(nr: number, e: El) { if (!this.host?.guest) this.paddle(nr, e, this.set.far.on ? this.set.far.buffer : 40) }
+  private paddles: (Paddle | null)[] = [null, null]
+  private paddle(nr: number, e: El, lead: number) {
+    const k = this.keyers[nr - 1]
+    if (k instanceof FarKeyer) { k.paddle(e, lead); return }
+    if (group(this.radios()[nr - 1].mode) !== 'CW') return
+    if (!k?.ok || !canPaddle(k)) throw new Error('The paddle needs CW set to a DTR or RTS line, in Settings, CW')
+    let p = this.paddles[nr - 1]
+    if (!p) {
+      const why = this.txNow[nr - 1] ? 'The radio is already sending' : this.gate(nr, 'CW')
+      if (why) throw new Error(why)
+      this.side(nr); this.ui.active = nr
+      const me: Paddle = p = this.paddles[nr - 1] = new Paddle(k, Math.min(1000, Math.max(20, lead || 100)), { on: () => {}, off: () => { if (this.paddles[nr - 1] === me) { this.paddles[nr - 1] = null; this.mark(nr, false) } } })
+      this.mark(nr, true, 'Paddle')
+    }
+    p.put(e)
   }
 
   // ---- voice from another computer
@@ -593,18 +712,23 @@ export class Hub {
     ui: (s: Partial<UiState>) => { Object.assign(this.ui, s); this.side(this.ui.active); this.radioUdp(false) },
     setSettings: (s: Settings) => {
       const o = this.set, d = (...k: (keyof Settings)[]) => k.some(x => JSON.stringify(o[x]) !== JSON.stringify(s[x]))
-      const rig = d('rigs', 'keyers', 'ptt', 'so', 'otrsp', 'lpt', 'footswitch') || JSON.stringify([o.digi.fsk, o.digi.baud, o.digi.engine, o.digi.mmtty]) !== JSON.stringify([s.digi.fsk, s.digi.baud, s.digi.engine, s.digi.mmtty]), cl = d('clusters', 'skimmerPort') || o.station.call !== s.station.call, nt = d('net'), rot = d('rotors', 'rotorShare'), aux = d('wsjt', 'digi', 'udpIn', 'bridge', 'udp', 'so'), st = d('station')
+      const rig = d('rigs', 'keyers', 'ptt', 'so', 'otrsp', 'lpt', 'footswitch') || JSON.stringify([o.digi.fsk, o.digi.baud, o.digi.engine, o.digi.mmtty]) !== JSON.stringify([s.digi.fsk, s.digi.baud, s.digi.engine, s.digi.mmtty]), cl = d('clusters', 'skimmerPort') || o.station.call !== s.station.call, nt = d('net'), rot = d('rotors', 'rotorShare'), far = JSON.stringify([o.far.on, o.far.host, o.far.port, o.far.key]) !== JSON.stringify([s.far.on, s.far.host, s.far.port, s.far.key]), host = far || JSON.stringify([o.host.on, o.host.port, o.host.key]) !== JSON.stringify([s.host.on, s.host.port, s.host.key]), aux = d('wsjt', 'digi', 'udpIn', 'bridge', 'udp', 'so'), st = d('station')
       const role = nt && JSON.stringify({ ...o.net, role: 0, block: 0, shareSpots: 0 }) === JSON.stringify({ ...s.net, role: 0, block: 0, shareSpots: 0 })
       this.set = merge(defaults(DEFAULTS), s)
       this.store.set('settings', this.set)
       this.emit('settings', this.set)
-      if (rig) this.applyRigs()
+      if (far) { for (const [id, x] of this.rotors) if (x.c.far) { x.close(); this.rotors.delete(id) } this.applyFar() }
+      if (rig || far) this.applyRigs()
       if (d('talk')) this.applyTalk()
       if (d('remoteMic')) this.applyMic()
+      if (host) this.applyHost()
       if (cl) this.applyClusters()
       if (nt && !role) this.applyNet()
       if (aux) this.applyAux()
-      if (rot) this.applyRotors()
+      if (rot || far) this.applyRotors()
+      if (o.paddle.on !== s.paddle.on || o.paddle.path !== s.paddle.path) this.applyPaddle()
+      else if (rig || far || d('paddle')) { this.boxAim(); this.boxSpeed() }
+      if (!host && (d('rigs', 'rotors', 'so') || o.host.send !== s.host.send || o.station.call !== s.station.call)) this.host?.again()
       if (st && this.cur) { this.open(this.cur.id) }
     },
     ports: () => listPorts(),
@@ -663,13 +787,14 @@ export class Hub {
       const r = this.rig(nr)
       if (r.s.ptt || this.txNow[nr - 1]) throw new Error('The radio is sending')
       if (!r.s.connected) throw new Error('The radio is not answering')
+      if (r instanceof FarRig && this.far) return this.far.call<void>('seek', [nr, o])
       if (!(o.hi > o.lo) || !(o.step > 0)) throw new Error('Set a range to look in')
       this.seeks[nr - 1]?.stop()
       const s = new Seek(r, o, x => { if (this.seeks[nr - 1] === s) this.emit('seek', { nr, ...x }) })
       this.seeks[nr - 1] = s
       s.run().catch(e => this.alert('error', 'Seek stopped: ' + (e as Error).message))
     },
-    seekStop: (nr: number) => { this.seeks[nr - 1]?.stop() },
+    seekStop: (nr: number) => { this.seeks[nr - 1]?.stop(); if (this.rigs[nr - 1] instanceof FarRig) this.far?.tellIt('seekStop', nr) },
     memRead: async (nr: number, a: number, b: number) => { const r = this.rig(nr), out: MemCh[] = []; for (let n = a; n <= b; n++) { if (!r.s.connected) throw new Error('Lost the radio'); const m = await r.readMem(n); if (m) out.push(m) } return out },
     memWrite: (nr: number, m: MemCh) => this.rig(nr).writeMem(m),
     memRecall: (nr: number, n: number) => { this.seeks[nr - 1]?.leave(); this.autos[nr - 1]?.land(); this.rig(nr).recallMem(n) },
@@ -688,7 +813,13 @@ export class Hub {
 
     cw: (nr: number, text: string) => this.cw(nr, text),
     stop: () => this.stopTx(),
-    speed: (nr: number, wpm: number) => { this.wpm = wpm; this.keyers[nr - 1]?.speed(wpm) },
+    // typed codes, not while the same paddle comes in over USB
+    paddle: (nr: number, e: El) => { if (!this.box?.s.takes) this.padEl(nr, e) },
+    boxSet: (k: BoxKey, v: number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.set(k, v) },
+    boxScript: (k: keyof ScriptSet, v: string | number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.script(k, v) },
+    boxReset: () => this.box?.reset(),
+    openTunnel: () => this.openTunnel(),
+    speed: (nr: number, wpm: number) => { this.wpm = wpm; this.keyers[nr - 1]?.speed(wpm); this.boxSpeed() },
     tuneCw: (nr: number, on: boolean) => { this.keyers[nr - 1]?.tune(on); this.mark(nr, on, 'tune') },
     // a message that ends must not cut off someone who is talking
     ptt: (nr: number, on: boolean, mode: string) => (this.talking === nr ? { ok: !on, why: 'You are talking' } : this.ptt(nr, on, mode)),
@@ -868,7 +999,7 @@ export class Hub {
   }
 
   /** The window is gone, so nobody can let go of the button. */
-  left() { if (this.talking && !this.hold?.up) this.talkEnd() }
-  close() { this.mic?.close(); this.mic = null; this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.store.close() }
+  left() { if (this.talking && !this.hold?.up) this.talkEnd(); if (this.far) for (const nr of [1, 2]) if (this.txNow[nr - 1]) this.stopTx(nr) }
+  close() { this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
 }
 export type Api = Hub['api']

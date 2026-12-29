@@ -33,7 +33,7 @@ for (const t of want) {
     electronVersion: JSON.parse(fs.readFileSync('node_modules/electron/package.json', 'utf8')).version, prune: false, derefSymlinks: true, icon: platform === 'linux' ? undefined : 'assets/icon',
     asar: { unpack: '**/*.{node,exe}' }, appBundleId: 'app.hamdesk.logger', appCategoryType: 'public.app-category.utilities',
     ignore: f => { if (/hdwin\.exe$/.test(f)) return platform !== 'win32'; const m = f.match(/prebuilds\/([a-z0-9]+)-([a-z0-9+]+)/); return !!m && (m[1] !== platform || !m[2].split('+').includes(arch)) },
-    extendInfo: { NSMicrophoneUsageDescription: 'Reads CW and RTTY and records voice messages.', NSLocalNetworkUsageDescription: 'Links the computers and radios at your station.' },
+    extendInfo: { NSMicrophoneUsageDescription: 'Reads CW and RTTY, records voice messages, and sends your voice to a remote station.', NSLocalNetworkUsageDescription: 'Links the computers and radios at your station.' },
     win32metadata: { FileDescription: 'HamDesk by VE7TXK', ProductName: 'HamDesk by VE7TXK' },
   })
   if (platform === 'linux') fs.copyFileSync('assets/icon.png', path.join(dir, 'hamdesk.png'))

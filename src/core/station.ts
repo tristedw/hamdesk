@@ -1,0 +1,156 @@
+import type { KeyerCfg, RigCfg, RotorCfg, Settings } from './settings.ts'
+import type { PanelState } from './control.ts'
+import type { RotorLine, RotorState } from './rotor.ts'
+import type { RadioState } from './types.ts'
+
+// A radio at another computer. The station has the hardware, the other end has everything else.
+export const PROTO = 1
+/** Stands for the station wherever a sound device is picked. */
+export const STATION = 'station'
+/** first byte of a sound block: from the radio, or to it */
+export const RX = 1, TX = 2
+
+/** What the station tells about itself when someone connects. */
+export interface Snap {
+  call: string; send: boolean; so: Settings['so']
+  rigs: { name: string; model: string; on: boolean }[]
+  radios: RadioState[]; panels: PanelState[]
+  rotors: { c: RotorCfg; s: RotorState; lines: RotorLine[] }[]
+}
+export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; /** nothing listens on this computer, so the tunnel is not open */ shut?: boolean; ms?: number; call?: string; send?: boolean }
+export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string }
+
+export const makeCode = (port: number, key: string) => `hamdesk-${port}-${key}`
+export function readCode(t: string): { port: number; key: string } | null {
+  const m = t.trim().match(/^hamdesk-(\d{4,5})-([\w-]{16,64})$/)
+  return m && +m[1] > 1023 && +m[1] < 65536 ? { port: +m[1], key: m[2] } : null
+}
+
+/** What gets swapped out while the station's gear is in use, kept so it can come back. */
+export interface Kept { so: Settings['so']; rigs: Settings['rigs']; keyers: Settings['keyers']; ptt: Settings['ptt']; rotors: RotorCfg[]; audio: Pick<Settings['audio'], 'voiceOut' | 'digiOut' | 'digiIn' | 'recIn' | 'cwIn'>; noise: { on: boolean; in: string; inName: string } }
+
+const farRig = (c: RigCfg, name = 'Station radio', model = ''): RigCfg => ({ ...c, kind: 'station', name, model })
+/** Point the radio, keyer, rotor and sound at the station. */
+export function useFar(s: Settings) {
+  if (s.far.on) return
+  const a = s.audio, n = s.noise
+  s.far.was = structuredClone({ so: s.so, rigs: s.rigs, keyers: s.keyers, ptt: s.ptt, rotors: s.rotors, audio: { voiceOut: a.voiceOut, digiOut: a.digiOut, digiIn: a.digiIn, recIn: a.recIn, cwIn: a.cwIn }, noise: { on: n.on, in: n.in, inName: n.inName } })
+  s.far.on = true; s.host.on = false; s.remoteMic.on = false
+  if (s.so === 'SO2R') s.so = 'SO1V'
+  s.rigs = [farRig(s.rigs[0]), { ...s.rigs[1], kind: 'none' }]
+  s.keyers = s.keyers.map(k => ({ ...k, kind: 'station' })) as [KeyerCfg, KeyerCfg]
+  s.ptt = ['cat', 'cat']; s.rotors = []
+  a.voiceOut = [STATION, STATION]; a.digiOut = [STATION, STATION]; a.digiIn = [STATION, STATION]; a.recIn = STATION; a.cwIn = STATION
+  n.on = true; n.in = STATION; n.inName = ''
+}
+/** Back to what this computer had before. */
+export function dropFar(s: Settings) {
+  if (!s.far.on) return
+  const w = s.far.was
+  s.far.on = false; delete s.far.was
+  if (!w) return
+  Object.assign(s, { so: w.so, rigs: w.rigs, keyers: w.keyers, ptt: w.ptt, rotors: w.rotors })
+  Object.assign(s.audio, w.audio); Object.assign(s.noise, w.noise)
+}
+/** Takes over names and rotors from the station. True when something changed. */
+export function fitFar(s: Settings, x: Snap): boolean {
+  const was = JSON.stringify([s.so, s.rigs, s.rotors]), two = x.so === 'SO2R' && x.rigs.length > 1
+  s.so = two ? 'SO2R' : s.so === 'SO2R' ? 'SO1V' : s.so
+  s.rigs = [0, 1].map(i => { const r = x.rigs[i]; return i === 0 || two ? farRig(s.rigs[i], r?.name || 'Station radio', r?.model ?? '') : { ...s.rigs[i], kind: 'none' } }) as [RigCfg, RigCfg]
+  // bands and names changed here stay
+  s.rotors = x.rotors.map(r => { const o = s.rotors.find(y => y.id === r.c.id && y.far); return { ...r.c, far: true, ...(o ? { name: o.name, bands: o.bands } : {}) } })
+  return JSON.stringify([s.so, s.rigs, s.rotors]) !== was
+}
+
+/** One dit or dah from a paddle. gap is the silence before it in ms, long gaps are cut short. */
+export interface El { dah: boolean; gap: number; wpm: number }
+export const PADDLE_KEYS = ['F16', 'F17', 'F18', 'F19']
+/**
+ * Reads what the paddle keyer types: F17 held around a or b and two base 36 digits for the gap in 10 ms,
+ * F18 held around the speed, F16 held around settings for the station script.
+ */
+export class PaddleKeys {
+  private held = ''
+  private buf = ''
+  wpm = 28
+  constructor(private out: (e: El) => void) {}
+  /** True when the key belongs to the paddle and must go no further. */
+  key(code: string, key: string, down: boolean): boolean {
+    if (PADDLE_KEYS.includes(code)) {
+      if (down) { if (this.held !== code) { this.held = code; this.buf = '' } }
+      else if (this.held === code) this.end()
+      return true
+    }
+    if (!this.held) return false
+    if (down && key.length === 1) this.buf += key.toLowerCase()
+    return true
+  }
+  private end() {
+    const k = this.held, b = this.buf
+    this.held = ''; this.buf = ''
+    if (k === 'F18') { const n = parseInt(b, 10); if (n >= 5 && n <= 60) this.wpm = n }
+    if (k === 'F17' && /^[ab][0-9a-z]{2}$/.test(b)) this.out({ dah: b[0] === 'b', gap: parseInt(b.slice(1), 36) * 10, wpm: this.wpm })
+  }
+  clear() { this.held = ''; this.buf = '' }
+}
+/** When to play each element, in ms. Starts late by lead, so uneven arrival is not heard. */
+export class Fist {
+  private end = -Infinity
+  constructor(public lead: number) {}
+  next(now: number, e: El): { at: number; len: number } {
+    const len = (1200 / e.wpm) * (e.dah ? 3 : 1)
+    let at = this.end + e.gap
+    // a long pause, or far behind: start over
+    if (at < now || at > now + this.lead * 2 + 1500) at = now + this.lead
+    this.end = at + len
+    return { at, len }
+  }
+  reset() { this.end = -Infinity }
+}
+
+/** Keyer settings: command letter on its serial port, and the range it takes. */
+export const BOX = {
+  W: [5, 50], M: [0, 100], I: [0, 1], D: [0, 20], X: [0, 1], B: [0, 1], P: [300, 1200], K: [0, 1], Y: [0, 1], L: [12, 40], G: [30, 100],
+  A: [0, 1], C: [5, 100], Z: [0, 1], O: [33, 126], N: [0, 15],
+} as const
+export type BoxKey = keyof typeof BOX
+export type BoxVals = Partial<Record<BoxKey, number>>
+/** Settings of the keying script at the station. The keyer types them there, nothing comes back. */
+export interface ScriptSet { mode: 'r' | 'w' | 'l'; buffer: number; delay: number; lead: number; hang: number }
+export const SCRIPT: ScriptSet = { mode: 'r', buffer: 300, delay: 20, lead: 30, hang: 900 }
+export const SCRIPT_RANGE = { buffer: [100, 1500], delay: [4, 40], lead: [0, 200], hang: [100, 3000] } as const
+export interface PaddleState { s: 'off' | 'wait' | 'on'; why?: string; v: BoxVals; fw: number; /** bytes waiting to be typed to the script */ wait: number; /** its paddle keys the radio through HamDesk */ takes: boolean }
+
+/** Splits what the keyer sends: reports in a frame, key down and up, and the letters it reads. */
+export class BoxReader {
+  private f: string | null = null
+  constructor(private to: { report: (v: BoxVals, fw: number, wait: number) => void; wait: (n: number) => void; key: (down: boolean) => void; text: (c: string) => void }) {}
+  feed(d: Uint8Array) {
+    for (const b of d) {
+      if (b === 0x1e) this.f = ''
+      else if (this.f !== null) { if (b === 0x1f) { this.frame(this.f); this.f = null } else if (this.f.length < 200) this.f += String.fromCharCode(b); else this.f = null }
+      else if (b === 1 || b === 2) this.to.key(b === 1)
+      else if (b >= 32 && b < 127) this.to.text(String.fromCharCode(b))
+    }
+  }
+  private frame(t: string) {
+    if (/^J\d+$/.test(t)) return this.to.wait(+t.slice(1))
+    const v: BoxVals = {}; let fw = 0, wait = 0
+    for (const x of t.trim().split(/\s+/)) { const n = +x.slice(1), k = x[0]; if (!/^[A-Z]\d+$/.test(x)) continue; if (k === 'V') fw = n; else if (k === 'J') wait = n; else if (k in BOX) v[k as BoxKey] = n }
+    if (fw && v.W) this.to.report(v, fw, wait)
+  }
+}
+/** Turns key down and up into dits and dahs with the pause before each. */
+export class Strokes {
+  private down = 0
+  private up = 0
+  constructor(private out: (e: El) => void) {}
+  key(down: boolean, now: number, wpm: number) {
+    if (down) { this.down = now; return }
+    if (!this.down) return
+    const dit = 1200 / wpm, gap = this.up ? this.down - this.up : 12950
+    this.out({ dah: now - this.down > dit * 2, gap: Math.round(Math.abs(gap - dit) < dit * 0.3 ? dit : Math.min(12950, gap)), wpm })
+    this.down = 0; this.up = now
+  }
+  clear() { this.down = 0 }
+}

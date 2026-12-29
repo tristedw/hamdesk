@@ -1,0 +1,5 @@
+.fs-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 7px; max-width: 68ch; } .fs-steps li { line-height: 1.45; } .fs-steps li::marker { color: var(--dim); font-weight: 500; }
+.fs-lvl { display: block; height: 10px; margin: 9px 0; background: var(--well); border-radius: 2px; overflow: hidden; } .fs-lvl i { display: block; height: 100%; background: var(--lamp); transform-origin: left; }
+.guest { flex: 1; min-height: 0; overflow: auto; background: var(--panel); padding: 28px 32px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; } .guest h2 { font-size: 22px; font-weight: 500; }
+.gs-tx { font-size: 40px; font-weight: 600; line-height: 1.1; } .gs-tx.live { background: #b3261a; color: #fff; padding: 6px 16px; margin: -6px 0 -6px -16px; border-radius: 6px; }
+.guest dl { margin: 0; display: grid; gap: 6px; } .guest dl > div { display: grid; grid-template-columns: 90px 1fr; } .guest dt { color: var(--dim); } .guest dd { margin: 0; }

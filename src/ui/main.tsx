@@ -8,5 +8,7 @@ import { start } from './store.ts'
 import { follow } from './logic.ts'
 import { noiseStart } from './noise.ts'
 import { micStart } from './micplay.ts'
-start(); follow(); noiseStart(); micStart()
+import { farStart } from './far.ts'
+import { padStart } from './paddle.ts'
+start(); follow(); noiseStart(); micStart(); farStart(); padStart()
 createRoot(document.getElementById('root')!).render(<App />)

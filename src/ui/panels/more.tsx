@@ -118,7 +118,7 @@ export function Spectrum() {
     return () => { dead = true; t?.close() }
   }, [src, dev])
   const [ins, setIns] = useState<MediaDeviceInfo[]>([])
-  useEffect(() => { if (src !== 'radio') navigator.mediaDevices.enumerateDevices().then(l => setIns(l.filter(d => d.kind === 'audioinput'))) }, [src, have])
+  useEffect(() => { if (src !== 'radio') au.devices().then(l => setIns(l.in)) }, [src, have])
   useEffect(() => { rng.current = null; setHave(false) }, [nr, b, src, zoom])
   const top = Math.max(60, Math.floor((h - 4) * 0.42)), at = (e: React.MouseEvent) => { const r = rng.current; if (!r) return 0; const [x] = spotIn(e, ref.current!); return r.lo + (x / w) * (r.hi - r.lo) }
   const tuned = (f: number) => { const ph = grpAt(act) === 'PH', g = ph ? 500 : 10, l = last.current; return Math.round((snap && !ph && l ? peak(st.current.avg.length ? st.current.avg : l.data, l.lo, l.hi, f, Math.max(150, ((l.hi - l.lo) / Math.max(1, w)) * 6)) : f) / g) * g }

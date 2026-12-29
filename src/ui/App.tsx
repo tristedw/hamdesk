@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useRef, type FunctionComponent, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type FunctionComponent, type ReactNode } from 'react'
 import { DockviewReact, type IDockviewPanelProps, type IDockviewPanelHeaderProps } from 'dockview-react'
 import { Settings as Cog, ExternalLink, Search, X } from 'lucide-react'
 import { dlg, drop, get, useS } from './store.ts'
@@ -24,6 +24,8 @@ import { CwRead } from './panels/CwRead.tsx'
 import * as Q from './panels/more.tsx'
 import { Dialogs } from './dialogs.tsx'
 import { PowerKey } from './power.tsx'
+import { Guest } from './farset.tsx'
+import { onPaddle, paddleOff } from './actions.ts'
 import { UpdateLamp, useUpdateNews } from './update.tsx'
 const MapPanel = lazy(() => import('./panels/Map.tsx'))
 const RotorPanel = lazy(() => import('./panels/Rotor.tsx').then(m => ({ default: m.RotorPanel })))
@@ -38,7 +40,7 @@ class Guard extends Component<{ children: ReactNode; name: string }, { e: Error 
   render() { return this.state.e ? <div className="p"><div className="void"><p>This panel stopped: {this.state.e.message}</p><button className="b main" onClick={() => this.setState({ e: null })}>Open it again</button></div></div> : this.props.children }
 }
 const seen = new WeakSet<Window>()
-const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.addEventListener('keydown', onTalk, true); w.addEventListener('keydown', onKey, true); w.addEventListener('keyup', onTalk, true); w.addEventListener('blur', talkOff) } }
+const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.addEventListener('keydown', onPaddle, true); w.addEventListener('keyup', onPaddle, true); w.addEventListener('blur', paddleOff); w.addEventListener('keydown', onTalk, true); w.addEventListener('keydown', onKey, true); w.addEventListener('keyup', onTalk, true); w.addEventListener('blur', talkOff) } }
 /** Popped out windows need the shortcuts and the theme too. */
 function Host({ id }: { id: string }) {
   const r = useRef<HTMLDivElement>(null)
@@ -60,10 +62,12 @@ export function App() {
   useEffect(() => { if (ready) qsoRec(rec).catch(() => {}) }, [ready, rec])
   useEffect(() => { if (ready && !done && !get().dlg) dlg('setup') }, [ready, done])
   useUpdateNews()
+  const guest = useS(s => s.host.guest), [all, setAll] = useState(false)
+  useEffect(() => setAll(false), [guest])
   if (!ready) return <div className="void" style={{ paddingTop: '40vh', maxWidth: 'none' }}>{up ? 'Opening your logs' : 'Starting'}</div>
   return <div className={'app side-' + look.side}>
     <Top />{look.side !== 'off' && <Side />}<div className="work">{look.dial !== 'off' && <Dials />}
-    <div className="dock"><DockviewReact className="dv" components={comps} defaultTabComponent={Tab} onReady={e => panels.bind(e.api)} /></div></div>
+    {guest && !all ? <Guest show={() => setAll(true)} /> : <div className="dock"><DockviewReact className="dv" components={comps} defaultTabComponent={Tab} onReady={e => panels.bind(e.api)} /></div>}</div>
     <Dialogs /><Menu /><Toasts />
     {!up && <div className="offline" role="alert">Lost touch with the logger. Trying again.</div>}
   </div>
@@ -72,7 +76,7 @@ function Toasts() { const t = useS(s => s.toasts); return <div className="toasts
 
 const Lamp = ({ on, bad, l, t, go }: { on: boolean; bad?: boolean; l: string; t: string; go: () => void }) => <button className={'lamp' + (bad ? ' bad' : on ? ' on' : '')} title={t} onClick={go}><i />{l}</button>
 function Top() {
-  const info = useS(s => s.info), eng = useS(s => s.eng), rev = useS(s => s.rev), tick = useS(s => s.tick), radios = useS(s => s.radios), nodes = useS(s => s.nodes), peers = useS(s => s.peers), set = useS(s => s.set), ws = useS(s => s.ws), ls = useS(s => s.lastScore), rot = useS(s => s.rotor), tx = useS(s => s.tx)
+  const info = useS(s => s.info), eng = useS(s => s.eng), rev = useS(s => s.rev), tick = useS(s => s.tick), radios = useS(s => s.radios), nodes = useS(s => s.nodes), peers = useS(s => s.peers), set = useS(s => s.set), ws = useS(s => s.ws), ls = useS(s => s.lastScore), rot = useS(s => s.rotor), tx = useS(s => s.tx), far = useS(s => s.far), pad = useS(s => s.paddle), host = useS(s => s.host)
   const now = Date.now(), r = eng ? rates(eng.qsos, now) : null, t = eng?.totals(), nr = set.so === 'SO2R' ? 2 : 1, k = keysOf(actions.find(a => a.id === 'palette')!)[0]
   return <header className="top">
     <button className="plain contest cut" title="Logs and contest setup" onClick={e => menu({ clientX: e.currentTarget.getBoundingClientRect().left, clientY: 40, preventDefault: () => {} }, [{ l: 'Start a new log', run: () => dlg('newlog') }, { l: 'Open another log', run: () => dlg('logs') }, ...(info ? [{ l: 'Edit this entry', run: () => dlg('newlog', 'edit') }, { l: 'Export', run: () => dlg('export') }] : []), { l: 'Import', run: () => dlg('import') }])}>{info?.name ?? 'No log open'}</button>
@@ -86,6 +90,9 @@ function Top() {
       {set.rigs[0].kind === 'none' && <Lamp on={false} l="No radio" t="Set up a radio" go={() => dlg('settings', 'radio')} />}
       {set.rotors.map(c => c.kind !== 'none' && <Lamp key={c.id} on={rot[c.id] !== undefined} bad={rot[c.id] === undefined} l={`${c.name} ${rot[c.id] === undefined ? '' : pad3(rot[c.id])}`} t={rot[c.id] === undefined ? `${c.name} is not answering` : `${c.name} points at ${rot[c.id]}`} go={() => panels.open('rotor')} />)}
       {set.clusters.some(c => c.on) && <Lamp on={nodes.some(n => n.up)} bad={!nodes.some(n => n.up)} l="Cluster" t={nodes.map(n => `${n.name}: ${n.up ? 'connected' : n.error || 'trying'}`).join('\n')} go={() => panels.open('cluster')} />}
+      {set.far.on && <Lamp on={far.s === 'on'} bad={far.s !== 'on'} l={far.s === 'on' && far.ms !== undefined ? `Station ${far.ms} ms` : 'Station'} t={far.s === 'on' ? 'Connected to the station' : far.why ?? 'Connecting to the station'} go={() => dlg('settings', 'remote')} />}
+      {set.paddle.on && <Lamp on={pad.s === 'on'} bad={pad.s !== 'on'} l="Paddle" t={pad.s !== 'on' ? pad.why ?? 'Looking for the keyer' : pad.takes ? 'The paddle keys the radio' : 'The keyer is connected, its paddle types over USB'} go={() => dlg('settings', 'paddle')} />}
+      {set.host.on && <Lamp on={!!host.guest} bad={!host.up} l={host.guest ? 'In use from away' : 'Station open'} t={host.guest ? `${host.guest} is using this radio` : host.why ?? 'Waiting for the other computer'} go={() => dlg('settings', 'remote/Radio is here')} />}
       {set.net.on && <Lamp on={peers.some(p => p.up)} l={`Team ${peers.filter(p => p.up).length}`} t="Other stations" go={() => panels.open('team')} />}
       {set.wsjt.on && <Lamp on={Object.values(ws).some(w => now - w.at < 60000)} l="WSJT-X" t="WSJT-X link" go={() => panels.open('wsjt')} />}
       {set.score.on && <Lamp on={!!ls?.ok} bad={ls ? !ls.ok : false} l="Score post" t={ls?.text ?? 'Nothing posted yet'} go={() => dlg('settings', 'share')} />}

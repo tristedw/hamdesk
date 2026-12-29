@@ -7,9 +7,10 @@ import type { RotorKind } from './rotor.ts'
 import type { BandPlan } from './bands.ts'
 import type { AutoSet } from './autoband.ts'
 import { noiseDefaults, type NoiseSet } from './noise/route.ts'
+import { SCRIPT, type Kept, type ScriptSet } from './station.ts'
 
 export interface PortCfg { path: string; baud: number; data?: 5 | 7 | 8; parity?: 'none' | 'even' | 'odd'; stop?: 1 | 1.5 | 2; dtr?: 'on' | 'off' | 'cw' | 'ptt'; rts?: 'on' | 'off' | 'cw' | 'ptt' | 'handshake'; hupcl?: boolean }
-export type RigKind = 'none' | 'sim' | 'icom' | 'kenwood' | 'elecraft' | 'yaesu' | 'yaesu5' | 'yaesuold' | 'tentec' | 'alinco' | 'flex' | 'tci' | 'hamlib'
+export type RigKind = 'none' | 'sim' | 'icom' | 'kenwood' | 'elecraft' | 'yaesu' | 'yaesu5' | 'yaesuold' | 'tentec' | 'alinco' | 'flex' | 'tci' | 'hamlib' | 'station'
 export interface RigCfg {
   kind: RigKind
   model: string
@@ -25,7 +26,7 @@ export interface RigCfg {
   filterWide: string
   filterNarrow: string
 }
-export type KeyerKind = 'none' | 'winkeyer' | 'cat' | 'line' | 'cwdaemon' | 'lpt'
+export type KeyerKind = 'none' | 'winkeyer' | 'cat' | 'line' | 'cwdaemon' | 'lpt' | 'station'
 export interface KeyerCfg {
   kind: KeyerKind; port: PortCfg; line: 'DTR' | 'RTS'; pttLine: 'none' | 'DTR' | 'RTS'; host: string; tcpPort: number; out: 1 | 2
   lead: number; tail: number; weight: number; paddle: 'iambicA' | 'iambicB' | 'ultimatic' | 'bug'; swap: boolean; autospace: boolean; sidetone: number; potMin: number; potRange: number; usePot: boolean; comp: number; firstExt: number
@@ -34,7 +35,7 @@ export type PttKind = 'none' | 'cat' | 'DTR' | 'RTS' | 'lpt'
 /** port is a hex address on Windows and a device on Linux */
 export interface LptCfg { on: boolean; port: string; dll: string; foot: boolean }
 export interface ClusterCfg { id: string; name: string; host: string; port: number; login: string; init: string; on: boolean; keepalive: number }
-export interface RotorCfg { id: string; name: string; kind: RotorKind; /** name from the list in rotor.ts */ model?: string; bands: string[]; host: string; tcpPort: number; port: PortCfg; /** the port is on a serial to network box */ net?: boolean; offset: number }
+export interface RotorCfg { id: string; name: string; kind: RotorKind; /** name from the list in rotor.ts */ model?: string; bands: string[]; host: string; tcpPort: number; port: PortCfg; /** the port is on a serial to network box */ net?: boolean; offset: number; /** it is at the station we are connected to */ far?: boolean }
 export interface Antenna { code: number; name: string; bands: string[]; rotor: string; /** degrees it covers, empty for all round */ from?: number; to?: number; both?: boolean }
 export interface FskCfg { kind: 'afsk' | 'line' | 'txd' | 'winkeyer' | 'tinyfsk'; port: PortCfg; line: 'DTR' | 'RTS'; ptt: 'none' | 'DTR' | 'RTS'; keyPin: boolean }
 export interface KeyMacro { keys: string; label: string; text: string }
@@ -77,6 +78,12 @@ export interface Settings {
   talk: { key: string; way: 'hold' | 'toggle'; anywhere: boolean; limit: number }
   /** voice from another computer, over a tunnel */
   remoteMic: { on: boolean; port: number; key: string }
+  /** let another computer run the radio here. send: it may also transmit. in: where the radio's sound comes in */
+  host: { on: boolean; port: number; key: string; send: boolean; in: string }
+  /** the radio is at another computer. mic is here, buffer is for a paddle in ms */
+  far: { on: boolean; host: string; port: number; key: string; rustdesk: string; auto: boolean; mic: string; gain: number; ready: boolean; buffer: number; was?: Kept }
+  /** the remote CW keyer on USB. use: its paddle keys the radio through here, sync: it follows our speed */
+  paddle: { on: boolean; path: string; use: boolean; sync: boolean; tone: boolean; vol: number; script: ScriptSet }
   footswitch: { action: 'none' | 'enter' | 'ptt' | 'swap' | 'typing' | 'f1' | 'f2' | 'f3' | 'f4' | 'f11' | 'f12' | 'esc'; radio: 1 | 2 }
   messages: Record<ModeGroup, MsgSet>
   opMessages: Record<string, Record<ModeGroup, MsgSet>>
@@ -140,7 +147,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
   return {
     setupDone: false,
     station: { call: '', name: '', address: '', city: '', state: '', zip: '', country: '', grid: '', cqz: 0, ituz: 0, section: '', county: '', club: '', email: '', licenseYear: '', power: '100', age: '', rig: '', antenna: '' },
-    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, talk: { key: '', way: 'hold', anywhere: true, limit: 120 }, remoteMic: { on: false, port: 8453, key: '' }, footswitch: { action: 'none', radio: 1 },
+    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, talk: { key: '', way: 'hold', anywhere: true, limit: 120 }, remoteMic: { on: false, port: 8453, key: '' }, host: { on: false, port: 8454, key: '', send: false, in: '' }, far: { on: false, host: '127.0.0.1', port: 8454, key: '', rustdesk: '', auto: true, mic: '', gain: 1, ready: true, buffer: 250 }, paddle: { on: false, path: '', use: true, sync: false, tone: true, vol: 40, script: { ...SCRIPT } }, footswitch: { action: 'none', radio: 1 },
     messages: msgs, opMessages: {}, perOpMessages: false, varied: [['tu', 'r', 'ee'], ['73', 'gl', 'tnx']],
     cw: { wpm: 28, step: 2, step2: 1, cut: 'TN', leadingZeros: 1, sidetone: false, sidetoneHz: 600, cqRepeat: 2.0, stopOnType: true },
     esm: { on: false, fixCall: true, partials: true, workDupes: true, spOnce: false, autosend: 0, spaceSends: false },

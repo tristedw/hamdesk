@@ -6,6 +6,8 @@ import { kindOf, type Kind } from '../core/noise/pick.ts'
 import type { ChainSet } from '../core/noise/chain.ts'
 import type { FromWorker, Loaded, ToWorker } from './noise.worker.ts'
 import { encodeWav } from './audio.ts'
+import { openIn } from './far.ts'
+import { STATION } from '../core/station.ts'
 
 export type Problem = 'mic' | 'nomic' | 'radio' | 'out' | 'lost' | 'broke'
 interface N { state: 'off' | 'starting' | 'on' | 'error'; problem: Problem | null; why: string; /** gave up on cleaning, too slow */ heavy: boolean; kind: Kind; by: 'you' | 'radio' | 'ear'; leave: boolean; active: boolean; models: Loaded | null; whistles: number[]; delay: number; load: number; gaps: number; vin: number; vout: number; input: string; output: string; original: boolean; job: { name: string; done: number } | null }
@@ -59,13 +61,13 @@ let was = ''
 function sync() {
   const s = get(), n = cfg()
   if (!s.ready) return
-  const want = n.on ? JSON.stringify([n.in || s.set.audio.recIn, n.out, s.set.audio.voiceOut, s.set.audio.digiOut]) : ''
+  const want = n.on && !s.host.guest ? JSON.stringify([n.in || s.set.audio.recIn, n.out, s.set.audio.voiceOut, s.set.audio.digiOut]) : ''
   if (want !== src) { src = want; if (want) start(); else stop() }
   const { set, by } = plan(n, radioMode(), useNoise.getState().original), k = JSON.stringify([set, by])
   if (k !== was) { was = k; if (ctx) post({ t: 'set', set }); up({ by, leave: set.mode === 'off', ...(set.mode === 'cw' || set.mode === 'ssb' ? { kind: set.mode } : {}) }) }
   node?.port.postMessage({ gain: n.mute || (n.muteTx && s.tx.nr > 0) ? 0 : gainOf(n.volume), ch: n.ch === 'left' ? 1 : n.ch === 'right' ? 2 : 0 })
 }
-export function noiseStart() { useS.subscribe((a, b) => { if (a.ready !== b.ready || a.set !== b.set || a.radios !== b.radios || a.act !== b.act || a.en !== b.en || a.tx !== b.tx) sync() }); useNoise.subscribe((a, b) => { if (a.original !== b.original) sync() }); navigator.mediaDevices?.addEventListener('devicechange', () => { clearTimeout(retry); retry = setTimeout(changed, 700) }); sync() }
+export function noiseStart() { useS.subscribe((a, b) => { if (a.ready !== b.ready || a.set !== b.set || a.radios !== b.radios || a.act !== b.act || a.en !== b.en || a.tx !== b.tx || a.host !== b.host) sync() }); useNoise.subscribe((a, b) => { if (a.original !== b.original) sync() }); navigator.mediaDevices?.addEventListener('devicechange', () => { clearTimeout(retry); retry = setTimeout(changed, 700) }); sync() }
 
 function shut() {
   turn++; clearTimeout(later)
@@ -100,7 +102,7 @@ async function start(quiet = false) {
   // same device under a new id. Saving it starts again with that one
   if ((fresh.in && fresh.in !== dev) || (fresh.out && fresh.out !== n.out)) return setNoise({ ...(fresh.in && fresh.in !== dev ? { in: fresh.in } : {}), ...(fresh.out && fresh.out !== n.out ? { out: fresh.out } : {}) })
   let s: MediaStream
-  try { s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: dev ? { exact: dev } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } }) }
+  try { s = await openIn(dev, { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } }) }
   catch (e) { if (me === turn) broke((e as Error).name === 'NotAllowedError' ? 'mic' : 'nomic', (e as Error).message); return }
   const drop = () => s.getTracks().forEach(t => t.stop())
   if (me !== turn) return drop()
@@ -128,7 +130,7 @@ async function start(quiet = false) {
   const inName = dev ? devs.find(x => x.kind === 'audioinput' && x.deviceId === dev)?.label ?? '' : '', outName = n.out ? d?.label ?? '' : ''
   if (inName !== n.inName || outName !== n.outName) setNoise({ inName, outName })
   tries = 0
-  up({ state: 'on', problem: null, why: '', heavy: false, input: s.getAudioTracks()[0].label, output: (d?.label ?? '').replace(/^Default - /, '') })
+  up({ state: 'on', problem: null, why: '', heavy: false, input: dev === STATION ? 'The station' : s.getAudioTracks()[0].label, output: (d?.label ?? '').replace(/^Default - /, '') })
   was = ''; sync()
 }
 export const again = () => { if (cfg().on) start(); else setNoise({ on: true }) }

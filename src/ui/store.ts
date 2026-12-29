@@ -1,4 +1,5 @@
 import type { UpdateState } from '../core/update.ts'
+import type { FarState, HostState, PaddleState } from '../core/station.ts'
 import { create } from 'zustand'
 import { connect, on, rpc } from './rpc.ts'
 import type { Boot, Events } from '../core/api.ts'
@@ -43,7 +44,7 @@ export interface S {
   /** the contact being changed right in the entry line */
   qe: { id: string; i: number } | null; hush: Record<number, boolean>
   panels: PanelState[]; meter: Record<number, Meter>; seek: Record<number, SeekView>
-  update: UpdateState
+  update: UpdateState; host: HostState; far: FarState; paddle: PaddleState; padText: string
 }
 /** pts: what the meter said at each frequency. pass: places not to stop at. */
 export interface SeekView extends Omit<SeekState, 'pts'> { pts: Map<number, number>; pass: number[]; hits: number[] }
@@ -57,7 +58,7 @@ export const useS = create<S>(() => ({
   ready: false, up: false, version: '', platform: '', me: '', dir: '', set: defaults(DEFAULTS), logs: [], counts: {}, info: null, eng: null, rev: 0,
   spots: new Map(), spotRev: 0, radios: [], peers: [], skeds: [], nodes: [], hist: [], udcs: [], scp: 0, ctyVer: '', worked: 0, wwv: null, lines: [], talk: [],
   en: [blank(), blank(false)], act: 0, wpm: [28, 28], tx: { nr: 0, text: '' }, sending: null, cqRepeat: false, dueling: false, stereo: false, hold: false,
-  toasts: [], dlg: null, decodes: [], ws: {}, digi: ['', ''], digiUp: false, lastScore: null, rotor: {}, rotors: {}, rotorLog: {}, tick: 0, recording: '', pass: { freq: 0 }, lastQso: null, tuneOn: false, qe: null, hush: {}, update: { s: 'off' }, panels: [], meter: {}, seek: {},
+  toasts: [], dlg: null, decodes: [], ws: {}, digi: ['', ''], digiUp: false, lastScore: null, rotor: {}, rotors: {}, rotorLog: {}, tick: 0, recording: '', pass: { freq: 0 }, lastQso: null, tuneOn: false, qe: null, hush: {}, update: { s: 'off' }, host: { on: false, up: false, guest: '', since: 0 }, far: { s: 'off' }, paddle: { s: 'off', v: {}, fw: 0, wait: 0, takes: false }, padText: '', panels: [], meter: {}, seek: {},
 }))
 export const get = useS.getState
 export const put = useS.setState
@@ -122,7 +123,7 @@ const loadScp = async () => { scpIx.load(parseScp(await fetch('/d/scp').then(r =
 /** whole degrees, for the rotors that are answering */
 const headings = (l: RotorState[]) => Object.fromEntries(l.filter(r => r.online && r.az >= 0).map(r => [r.id, Math.round(r.az) % 360]))
 function boot(b: Boot) {
-  put(s => ({ ready: true, version: b.version, platform: b.platform, me: b.me, dir: b.dir, set: b.settings, logs: b.logs, counts: b.counts, spots: new Map(b.spots.map(x => [x.id, x])), spotRev: s.spotRev + 1, radios: b.radios, peers: b.peers, skeds: b.skeds, nodes: b.nodes, hist: b.hist, udcs: b.udcs, scp: b.scp, worked: b.worked, wwv: b.wwv, update: b.update, panels: b.panels, rotor: headings(b.rotors), rotors: Object.fromEntries(b.rotors.map(r => [r.id, r])), rotorLog: b.rotorLog, wpm: s.ready ? s.wpm : [b.settings.cw.wpm, b.settings.cw.wpm] }))
+  put(s => ({ ready: true, version: b.version, platform: b.platform, me: b.me, dir: b.dir, set: b.settings, logs: b.logs, counts: b.counts, spots: new Map(b.spots.map(x => [x.id, x])), spotRev: s.spotRev + 1, radios: b.radios, peers: b.peers, skeds: b.skeds, nodes: b.nodes, hist: b.hist, udcs: b.udcs, scp: b.scp, worked: b.worked, wwv: b.wwv, update: b.update, panels: b.panels, host: b.host, far: b.far, paddle: b.paddle, rotor: headings(b.rotors), rotors: Object.fromEntries(b.rotors.map(r => [r.id, r])), rotorLog: b.rotorLog, wpm: s.ready ? s.wpm : [b.settings.cw.wpm, b.settings.cw.wpm] }))
   openCur(b.cur)
 }
 
@@ -159,6 +160,7 @@ export function start() {
     for (const [f, d] of x.pts) pts.set(f, d)
     return { seek: { ...s.seek, [x.nr]: { ...x, pts, pass: o?.pass ?? [], hits: x.found ? [...(same ? o.hits : []).filter(h => Math.abs(h - x.found!) > 200), x.found].slice(-40) : same ? o.hits : [], found: x.found ?? (x.on && !x.pts.length ? undefined : o?.found) } } }
   }))
+  on('host', host => put({ host })); on('far', far => put({ far })); on('paddle', paddle => put({ paddle })); on('padText', c => put(s => ({ padText: (s.padText + c).replace(/ +/g, ' ').slice(-60) })))
   on('update', update => put({ update }))
   on('tx', t => put({ tx: { nr: t.on ? t.nr : 0, text: t.text } }))
   on('alert', a => toast(a.text, a.level))

@@ -49,6 +49,8 @@ export function cwStart() {
     }, 100)
   }).catch(e => { if (me !== run) return; cwStop(); toast(`Could not listen: ${(e as Error).message}`, 'error') })
 }
+// someone else is using this station, so leave the processor to them
+useS.subscribe((s, o) => { if (s.host.guest && !o.host.guest && useCw.getState().on) cwStop() })
 // a different input picked while listening
 useS.subscribe((s, o) => { const a = s.set?.audio, b = o.set?.audio; if (useCw.getState().on && a && b && (a.cwIn !== b.cwIn || a.cwChannel !== b.cwChannel)) cwStart() })
 

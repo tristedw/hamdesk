@@ -1,19 +1,23 @@
 import { b64, rpc } from './rpc.ts'
 import { get } from './store.ts'
 import { keying } from '../core/cwdec.ts'
+import { openIn, sending, toStation } from './far.ts'
+import { RATE } from '../core/voice.ts'
+import { STATION } from '../core/station.ts'
 
 type Ctx = AudioContext & { setSinkId?: (id: string) => Promise<void> }
 const outs = new Map<string, Ctx>()
 export function out(dev: string): Ctx {
   let c = outs.get(dev)
-  if (!c) { c = new AudioContext({ latencyHint: 'interactive' }) as Ctx; if (dev) c.setSinkId?.(dev).catch(() => {}); outs.set(dev, c) }
+  if (!c) { const far = dev === STATION; c = new AudioContext({ latencyHint: 'interactive', ...(far ? { sampleRate: RATE } : {}) }) as Ctx; if (dev && !far) c.setSinkId?.(dev).catch(() => {}); outs.set(dev, c) }
   if (c.state === 'suspended') c.resume()
   return c
 }
 export async function devices() {
   let d = await navigator.mediaDevices.enumerateDevices()
   if (d.length && d.every(x => !x.label)) { try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); d = await navigator.mediaDevices.enumerateDevices() } catch { /* no input, names stay blank */ } }
-  return { in: d.filter(x => x.kind === 'audioinput'), out: d.filter(x => x.kind === 'audiooutput') }
+  const far = (kind: string) => (get().set.far.on ? [{ deviceId: STATION, groupId: '', label: 'The station', kind } as MediaDeviceInfo] : [])
+  return { in: [...far('audioinput'), ...d.filter(x => x.kind === 'audioinput')], out: [...far('audiooutput'), ...d.filter(x => x.kind === 'audiooutput')] }
 }
 
 const wavs = new Map<string, AudioBuffer>()
@@ -30,9 +34,10 @@ const live = new Set<{ stop: () => void }>()
 export function stopAudio() { for (const l of [...live]) l.stop() }
 
 /** Plays buffers back to back. Resolves true if it got to the end. */
-export function play(i: number, bufs: AudioBuffer[], kind: 'voice' | 'digi'): Promise<boolean> {
-  if (!bufs.length) return Promise.resolve(true)
-  const a = get().set.audio, c = out(kind === 'voice' ? a.voiceOut[i] : a.digiOut[i])
+export async function play(i: number, bufs: AudioBuffer[], kind: 'voice' | 'digi'): Promise<boolean> {
+  if (!bufs.length) return true
+  const a = get().set.audio, dev = kind === 'voice' ? a.voiceOut[i] : a.digiOut[i], c = out(dev)
+  if (dev === STATION) return playFar(bufs, c, await toStation(c), a.level)
   const g = c.createGain(); g.gain.value = a.level
   if (a.pan && kind === 'voice') { const p = c.createStereoPanner(); p.pan.value = i ? 1 : -1; g.connect(p).connect(c.destination) } else g.connect(c.destination)
   let t = c.currentTime + 0.02
@@ -41,6 +46,20 @@ export function play(i: number, bufs: AudioBuffer[], kind: 'voice' | 'digi'): Pr
     const me = { stop: () => { live.delete(me); src.forEach(s => { s.onended = null; try { s.stop() } catch { /* not started */ } }); ok(false) } }
     live.add(me)
     src.at(-1)!.onended = () => { live.delete(me); ok(true) }
+  })
+}
+/** Same, but the other end of the link plays it. */
+function playFar(bufs: AudioBuffer[], c: Ctx, to: AudioNode, level: number) {
+  const g = c.createGain(); g.gain.value = level; g.connect(to)
+  let t = c.currentTime + 0.02
+  const src = bufs.map(b => { const s = c.createBufferSource(); s.buffer = b; s.connect(g); s.start(t); t += b.duration; return s })
+  sending(true)
+  return new Promise<boolean>(ok => {
+    const done = (v: boolean) => { live.delete(me); sending(false); g.disconnect(); ok(v) }
+    const me = { stop: () => { src.forEach(s => { s.onended = null; try { s.stop() } catch { /* not started */ } }); done(false) } }
+    live.add(me)
+    // the last bit is still in the tap
+    src.at(-1)!.onended = () => { setTimeout(() => { if (live.has(me)) done(true) }, 90) }
   })
 }
 export function buffer(d: Float32Array, sr: number) { const b = out('').createBuffer(1, d.length, sr); b.copyToChannel(d as Float32Array<ArrayBuffer>, 0); return b }
@@ -60,7 +79,7 @@ export function tone(text: string, wpm: number, hz: number, vol = 0.25) {
 export interface Tap { sr: number; an: AnalyserNode; close: () => void }
 /** Raw samples from an input. ch 0 both, 1 left, 2 right, 3 left then right in each block. */
 export async function tap(dev: string, sr: number, ch: 0 | 1 | 2 | 3, cb: (b: Float32Array) => void): Promise<Tap> {
-  const st = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: dev ? { exact: dev } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(ch === 3 ? { channelCount: 2 } : {}) } })
+  const st = await openIn(dev, { echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(ch === 3 ? { channelCount: 2 } : {}) })
   const c = new AudioContext(sr ? { sampleRate: sr } : {})
   await c.audioWorklet.addModule('/tap.js')
   const s = c.createMediaStreamSource(st), n = new AudioWorkletNode(c, 'tap', { numberOfOutputs: 1 }), an = c.createAnalyser()
@@ -78,7 +97,7 @@ export function encodeWav(d: Float32Array, sr: number, bits: 8 | 16 = 16): Array
 }
 
 let rec: { t: Tap; d: Float32Array[]; name: string } | null = null
-export async function recStart(name: string) { await recStop(false); const d: Float32Array[] = []; rec = { name, d, t: await tap(get().set.audio.recIn, 22050, 0, b => d.push(b)) } }
+export async function recStart(name: string) { await recStop(false); const d: Float32Array[] = []; rec = { name, d, t: await tap(get().set.audio.recIn === STATION ? get().set.far.mic : get().set.audio.recIn, 22050, 0, b => d.push(b)) } }
 /** Trims silence at both ends and saves. Returns seconds kept. */
 export async function recStop(save = true) {
   const r = rec

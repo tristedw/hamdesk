@@ -1,0 +1,224 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import WebSocket from 'ws'
+import { serve, type Running } from '../src/server/http.ts'
+import { proof } from '../src/server/host.ts'
+import { Paddle } from '../src/server/paddle.ts'
+import { keyerCfg, rigCfg, type Settings } from '../src/core/settings.ts'
+import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, makeCode, readCode, useFar, type El } from '../src/core/station.ts'
+import { BLOCK, toInt } from '../src/core/voice.ts'
+import type { Rig } from '../src/server/rigs.ts'
+import { canWire } from './fake/wire.ts'
+import { paddleBox } from './fake/paddle.ts'
+import { isPad } from '../src/server/link.ts'
+
+const open: (() => unknown)[] = []
+afterEach(async () => { for (const f of open.splice(0).reverse()) await f() })
+const nap = (ms: number) => new Promise(r => setTimeout(r, ms))
+const wait = async (f: () => unknown, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return; await nap(10) } throw new Error('timed out waiting for ' + f) }
+let port = 25000 + Math.floor(Math.random() * 20000)
+const start = async (o: (s: Settings) => void = () => {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), r = await serve({ dir, ui: 'src/ui', data: 'data', version: '0.0.1' })
+  open.push(async () => { await r.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  const seen: [string, never][] = [], emit = r.hub.emit
+  r.hub.emit = ((k: string, v: never) => { seen.push([k, v]); emit(k as never, v) }) as never
+  const s = structuredClone(r.hub.set); s.udpIn = false; s.wsjt.on = false; s.wsjt.rigctl = false; o(s); r.hub.api.setSettings(s)
+  return { r, h: r.hub, seen, rig: () => (r.hub.rigs[0] as Rig), last: (k: string) => seen.filter(x => x[0] === k).at(-1)?.[1] as unknown as Record<string, unknown>, set: (f: (s: Settings) => void) => { const n = structuredClone(r.hub.set); f(n); r.hub.api.setSettings(n) } }
+}
+const station = async (o: { send?: boolean; on?: (s: Settings) => void } = {}) => {
+  const p = ++port, x = await start(s => { s.station.call = 'VE7TXK'; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.audio.voiceOut = ['radio', '']; s.audio.digiOut = ['radio', '']; s.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }]; s.host = { on: true, port: p, key: '', send: o.send ?? true, in: '' }; o.on?.(s) })
+  await wait(() => x.h.host?.up)
+  return { ...x, p, key: x.h.set.host.key }
+}
+/** A wire in between that can be cut or held up, like a tunnel. */
+const pipe = async (to: number) => {
+  let held = false; const all = new Set<net.Socket>(), jam: (() => void)[] = []
+  const s = net.createServer(a => { const b = net.connect(to, '127.0.0.1'); for (const [x, y] of [[a, b], [b, a]]) { all.add(x); x.on('error', () => {}); x.on('data', d => (held ? jam.push(() => y.write(d)) : y.write(d))); x.on('close', () => { if (!held) y.destroy() }) } })
+  const p = ++port
+  await new Promise<void>(f => s.listen(p, '127.0.0.1', f)); open.push(() => { all.forEach(x => x.destroy()); s.close() })
+  return { p, hold: () => { held = true }, go: () => { held = false; jam.splice(0).forEach(f => f()) }, cut: () => all.forEach(x => x.destroy()) }
+}
+const home = async (p: number, key: string) => { const x = await start(s => { s.far.port = p; s.far.key = key; useFar(s) }); await wait(() => x.h.far?.up && x.rig()?.s.connected && x.h.set.rigs[0].name === 'Practice'); return x }
+const voice = (x: Awaited<ReturnType<typeof start>>, v = 0.1) => x.h.sound(Buffer.concat([Buffer.from([TX, 0]), Buffer.from(toInt(new Float32Array(BLOCK).fill(v)).buffer)]))
+
+describe('station link', () => {
+  it('runs the far radio like its own', async () => {
+    const s = await station(), m = await home(s.p, s.key)
+    expect(s.last('host').guest).toBeTruthy()
+    m.h.api.freq(1, 'A', 14200000); m.h.api.mode(1, 'USB')
+    await wait(() => s.rig().s.freqA === 14200000 && s.rig().s.mode === 'USB')
+    s.h.api.freq(1, 'A', 14210000); await wait(() => m.rig().s.freqA === 14210000)
+    expect(m.rig().spec().map(c => c.id)).toEqual(s.rig().spec().map(c => c.id))
+    m.h.api.ctl(1, 'pwr', 20); await wait(() => s.rig().vals.pwr === 20)
+    s.h.api.ctl(1, 'af', 33); await wait(() => m.rig().vals.af === 33)
+  })
+  it('shows and turns the far rotor', async () => {
+    const s = await station(), m = await home(s.p, s.key)
+    await wait(() => m.h.rotors.get('rx')?.s.online)
+    m.h.api.rotorAct('rx', { t: 'turn', deg: 40 }); await wait(() => s.h.rotors.get('rx')!.s.tgt === 40 && m.h.rotors.get('rx')!.s.tgt === 40)
+    m.h.api.rotorAct('rx', { t: 'stop' }); await wait(() => m.h.rotors.get('rx')!.s.tgt === -1)
+  })
+  it('seeks at the station and shows it here', async () => {
+    const s = await station(), m = await home(s.p, s.key)
+    await m.h.api.seek(1, { dir: 1, lo: 14000000, hi: 14010000, step: 500, dwell: 20, over: 60, stay: 0, sweep: true, fast: false, skip: [] })
+    await wait(() => m.last('seek')); m.h.api.seekStop(1); await wait(() => m.last('seek').on === false)
+  })
+  it('carries sound both ways, and voice only while sending', async () => {
+    const s = await station(), m = await home(s.p, s.key), got: Buffer[] = []
+    m.h.toWindow = d => got.push(d)
+    s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640, 7)])); await wait(() => got.length)
+    expect(got[0].length).toBe(642); expect(got[0][5]).toBe(7)
+    m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.mode === 'USB')
+    voice(m); await nap(60); expect(s.last('mic')).toBeUndefined()
+    m.h.api.holdTalk(true, 1); await wait(() => s.rig().s.ptt)
+    for (let i = 0; i < 10; i++) voice(m)
+    await wait(() => s.seen.filter(x => x[0] === 'mic').length === 10)
+    m.h.api.holdTalk(false); await nap(100)
+    // 0.15 s lead and 0.2 s of voice are still in line
+    expect(s.rig().s.ptt).toBe(true); await wait(() => !s.rig().s.ptt, 1000)
+  })
+  it('sends CW with the timing made at the station', async () => {
+    const s = await station(), m = await home(s.p, s.key)
+    m.h.api.mode(1, 'CW'); await wait(() => s.rig().s.mode === 'CW')
+    const r = m.h.cw(1, 'TEST'); await wait(() => s.last('tx')?.on); expect(s.last('tx').text).toBe('TEST')
+    expect((await r).ok).toBe(true); expect(s.last('tx').on).toBe(false)
+    const l = m.h.cw(1, 'CQ CQ CQ CQ CQ CQ'); await wait(() => s.last('tx')?.on); m.h.stopTx(); expect((await l).ok).toBe(false); await wait(() => !s.last('tx').on)
+  })
+  it('does not send when the station only lets us listen', async () => {
+    const s = await station({ send: false }), m = await home(s.p, s.key)
+    m.h.api.mode(1, 'USB'); await wait(() => m.rig().s.mode === 'USB' && s.rig().s.mode === 'USB')
+    m.h.api.holdTalk(true, 1); await wait(() => m.last('alert')); expect(String(m.last('alert').text)).toMatch(/only lets you listen/)
+    await wait(() => !m.last('tx').on); expect(s.rig().s.ptt).toBe(false)
+    m.h.api.mode(1, 'CW'); await wait(() => s.rig().s.mode === 'CW'); expect((await m.h.cw(1, 'E')).ok).toBe(false)
+    expect(s.last('tx')).toBeUndefined()
+    m.h.api.ctl(1, 'vox', 1); await nap(100); expect(s.rig().vals.vox).not.toBe(1)
+  })
+  it('stops sending when the link hangs, is cut, or runs too long', async () => {
+    const s = await station(), w = await pipe(s.p), m = await home(w.p, s.key)
+    m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.mode === 'USB')
+    m.h.api.holdTalk(true, 1); await wait(() => s.rig().s.ptt)
+    w.hold(); let t = Date.now(); await wait(() => !s.rig().s.ptt, 3000); expect(Date.now() - t).toBeLessThan(1500); expect(Date.now() - t).toBeGreaterThan(700)
+    w.go(); await wait(() => !m.last('tx').on)
+    m.h.api.holdTalk(true, 1); await wait(() => s.rig().s.ptt)
+    w.cut(); t = Date.now(); await wait(() => !s.rig().s.ptt); expect(Date.now() - t).toBeLessThan(400); await wait(() => !m.last('tx').on && !m.rig().s.connected)
+    await wait(() => m.h.far?.up && m.rig().s.connected); expect(s.rig().s.ptt).toBe(false)
+    m.h.api.mode(1, 'CW'); await wait(() => s.rig().s.mode === 'CW')
+    const c = m.h.cw(1, 'CQ CQ CQ CQ CQ CQ CQ CQ CQ CQ'); await wait(() => s.last('tx').on); w.hold(); await wait(() => !s.last('tx').on, 2000); w.cut(); w.go(); expect((await c).ok).toBe(false)
+    s.set(x => { x.talk.limit = 5 }); await wait(() => m.h.far?.up && m.rig().s.connected, 12000)
+    m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.mode === 'USB'); m.set(x => { x.talk.limit = 60 })
+    m.h.api.holdTalk(true, 1); await wait(() => s.rig().s.ptt); await wait(() => !s.rig().s.ptt, 7000); await wait(() => !m.last('tx').on)
+  }, 40000)
+  it('stops here when someone stops it at the station', async () => {
+    const s = await station(), m = await home(s.p, s.key)
+    m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.mode === 'USB')
+    m.h.api.holdTalk(true, 1); await wait(() => s.rig().s.ptt); s.h.api.stop(); await wait(() => !m.last('tx').on); expect(s.rig().s.ptt).toBe(false)
+  })
+  it('turns strangers, web pages and wrong codes away', async () => {
+    const s = await station()
+    const raw = (o = {}) => { const w = new WebSocket(`ws://127.0.0.1:${s.p}`, o), got: Record<string, string>[] = []; let gone = false; w.on('error', () => { gone = true }); w.on('close', () => { gone = true }); w.on('message', d => got.push(JSON.parse(d.toString()))); open.push(() => w.terminate()); return { w, got, gone: () => gone } }
+    const a = raw({ origin: 'http://evil.example' }); await wait(a.gone); expect(a.got).toEqual([])
+    const b = raw(); await wait(() => b.got[0]); b.w.send(JSON.stringify({ m: 'ptt', a: [1, true], i: 1 })); await wait(b.gone); expect(s.rig().s.ptt).toBe(false)
+    const c = raw(); await wait(() => c.got[0]); const n = 'x'.repeat(24); c.w.send(JSON.stringify({ k: 'hi', p: PROTO, n, a: proof('wrong', 'guest', c.got[0].n, n) })); await wait(() => c.got[1]); expect(c.got[1].k).toBe('no'); await wait(c.gone)
+    expect(JSON.stringify([b.got, c.got])).not.toContain(s.key); expect(s.last('host').guest).toBe('')
+    const d = raw(); await wait(() => d.got[0]); d.w.send(JSON.stringify({ k: 'hi', p: PROTO, n, a: proof(s.key, 'guest', d.got[0].n, n) })); await wait(() => d.got[1]?.k === 'ok')
+    d.w.send(JSON.stringify({ i: 5, m: 'setSettings', a: [{}] })); await wait(() => d.got.some(x => (x as { r?: unknown }).r === 5)); expect(d.got.find(x => (x as { r?: unknown }).r === 5)!.e).toMatch(/does not know/)
+    d.w.send(JSON.stringify({ i: 6, m: 'constructor', a: [] })); await wait(() => d.got.some(x => (x as { r?: unknown }).r === 6)); expect(d.got.find(x => (x as { r?: unknown }).r === 6)!.e).toBeTruthy()
+  })
+  it('does not trust something else on the port', async () => {
+    const { WebSocketServer } = await import('ws'), p = ++port, f = new WebSocketServer({ port: p, host: '127.0.0.1' }); open.push(() => f.close())
+    f.on('connection', w => { w.send(JSON.stringify({ k: 'hello', p: PROTO, v: '1', n: 'y'.repeat(24) })); w.on('message', () => w.send(JSON.stringify({ k: 'ok', a: 'nope', snap: {} }))) })
+    const m = await start(s => { s.far.port = p; s.far.key = 'k'.repeat(24); useFar(s) }); await wait(() => m.h.far?.s.s === 'no'); expect(m.h.far!.s.why).toMatch(/not your station/)
+  })
+})
+
+describe('station settings', () => {
+  it('reads its own codes only', () => {
+    expect(readCode(' ' + makeCode(8454, 'abc-DEF_1234567890') + '\n')).toEqual({ port: 8454, key: 'abc-DEF_1234567890' })
+    for (const x of ['', 'hamdesk-80-abcdefghijklmnopq', 'hamdesk-8454-short', 'http://x']) expect(readCode(x)).toBeNull()
+  })
+  it('puts everything back after', async () => {
+    const m = await start(s => { s.rigs[0] = { ...rigCfg(1), kind: 'yaesu', name: 'Mine' }; s.audio.voiceOut = ['spk', '']; s.noise.in = 'line' }), s = structuredClone(m.h.set), was = structuredClone(s)
+    useFar(s); expect([s.rigs[0].kind, s.keyers[0].kind, s.audio.recIn, s.noise.in, s.noise.on]).toEqual([STATION, STATION, STATION, STATION, true])
+    const twice = structuredClone(s); useFar(twice); expect(twice).toEqual(s)
+    dropFar(s); expect(s).toEqual(was)
+  })
+})
+
+describe('paddle', () => {
+  it('reads what the keyer types', () => {
+    const got: El[] = [], k = new PaddleKeys(e => got.push(e)), type = (f: string, t: string) => { k.key(f, f, true); for (const c of t) { expect(k.key('Key', c, true)).toBe(true); k.key('Key', c, false) } k.key(f, f, false) }
+    type('F18', '20'); type('F17', 'a00'); type('F17', 'b06'); type('F16', 'buffer=300'); type('F17', 'zz')
+    expect(got).toEqual([{ dah: false, gap: 0, wpm: 20 }, { dah: true, gap: 60, wpm: 20 }])
+    expect(k.key('KeyA', 'a', true)).toBe(false)
+  })
+  it('takes out uneven arrival', () => {
+    const f = new Fist(250), a = [0, 180, 190, 300].map(t => f.next(t, { dah: false, gap: 60, wpm: 20 }))
+    expect(a.map(x => Math.round(x.at))).toEqual([250, 370, 490, 610])
+    expect(f.next(9000, { dah: false, gap: 500, wpm: 20 }).at).toBe(9250)
+  })
+  it('keys the line in order and lets go at the end', async () => {
+    const line: string[] = [], at: number[] = [], k = { cfg: { ...keyerCfg(1), pttLine: 'RTS' as const }, ok: true, stop() {}, shift: async (l: [number, object][], end: number) => { const t = performance.now(); for (const [w, o] of l) { await nap(Math.max(0, t + w - performance.now())); line.push(JSON.stringify(o)); at.push(performance.now()) } await nap(Math.max(0, t + end - performance.now())); return true } }
+    let off = 0; const p = new Paddle(k as never, 100, { on() {}, off() { off++ } }, 150)
+    p.put({ dah: false, gap: 0, wpm: 24 }); p.put({ dah: true, gap: 50, wpm: 24 }); await wait(() => off)
+    expect(line).toEqual(['{"rts":true}', '{"dtr":true}', '{"dtr":false}', '{"dtr":true}', '{"dtr":false}', '{"rts":false}'])
+    expect(Math.abs(at[4] - at[3] - 150)).toBeLessThan(15); expect(Math.abs(at[3] - at[2] - 50)).toBeLessThan(15)
+  })
+})
+
+describe('paddle keyer on USB', () => {
+  it('reads reports, letters and key events out of one stream', () => {
+    const got: unknown[] = [], r = new BoxReader({ report: (v, fw, wait) => got.push([v.W, v.P, fw, wait]), wait: n => got.push(n), key: d => got.push(d), text: c => got.push(c) })
+    for (const x of ['\x01\x1eV5 W2', '2 P650 J7\x1fE\x02', '\x1eJ12\x1f', '\x1ehello\x1f']) r.feed(Buffer.from(x, 'latin1'))
+    expect(got).toEqual([true, [22, 650, 5, 7], 'E', false, 12])
+  })
+  it('makes dits and dahs from key up and down', () => {
+    const got: El[] = [], s = new Strokes(e => got.push(e))
+    s.key(false, 5, 24)
+    for (const [d, t] of [[1, 100], [0, 153], [1, 200], [0, 349], [1, 520], [0, 571]]) s.key(!!d, t, 24)
+    expect(got).toEqual([{ dah: false, gap: 12950, wpm: 24 }, { dah: true, gap: 50, wpm: 24 }, { dah: false, gap: 171, wpm: 24 }])
+  })
+  it('knows the board by its USB numbers', () => { expect(isPad('2341', '8037')).toBe(true); expect(isPad('1B4F', '9206')).toBe(true); expect(isPad('2341', '0043')).toBe(false); expect(isPad('0403', '6001')).toBe(false); expect(isPad()).toBe(false) })
+
+  const plug = async () => { const b = await paddleBox(); open.push(() => b.close()); return b }
+  const lined = (heard: unknown[]) => { const k = Object.assign(Object.create(null), { cfg: { ...keyerCfg(1), kind: 'line', line: 'DTR', pttLine: 'RTS', lead: 10 }, ok: true, wpm: 25, speed() {}, stop() {}, tune() {}, close() {}, shift: async (l: [number, object][], end: number) => { const t = Date.now(); for (const x of l) heard.push([t + x[0], x[1]]); await nap(end); return true } }); return k }
+  it.runIf(canWire)('shows and changes every setting, and saves them in the keyer', async () => {
+    const b = await plug(), x = await start(s => { s.paddle.on = true; s.paddle.path = b.path })
+    await wait(() => x.last('paddle')?.s === 'on')
+    expect(x.last('paddle')).toMatchObject({ v: { W: 25, M: 50, P: 600 }, fw: 5, takes: false }); expect(b.events).toBe(true); expect(b.host).toBe(false)
+    for (const [k, v] of [['W', 30], ['M', 35], ['I', 0], ['D', 5], ['X', 1], ['B', 0], ['P', 700], ['K', 0], ['Y', 0], ['L', 28], ['G', 70], ['A', 0], ['C', 20], ['Z', 0], ['O', 106], ['N', 5]] as const) x.h.api.boxSet(k, v)
+    await wait(() => b.saved.N === 5); expect(b.saved).toEqual({ W: 30, M: 35, I: 0, D: 5, X: 1, B: 0, P: 700, K: 0, Y: 0, L: 28, G: 70, A: 0, C: 20, Z: 0, O: 106, N: 5 })
+    x.h.api.boxSet('W', 99); await wait(() => b.v.W === 50); expect(() => x.h.api.boxSet('T' as never, 1)).toThrow()
+    x.h.api.boxScript('buffer', 350); x.h.api.boxScript('mode', 'w'); await wait(() => b.script.length === 2); expect(b.script).toEqual(['buffer=350', 'mode=w'])
+    await wait(() => (x.last('paddle') as { wait: number }).wait > 0); expect(() => x.h.api.boxScript('mode', 'x;')).toThrow()
+    x.h.api.boxReset(); await wait(() => (x.last('paddle') as { v: { W: number } }).v.W === 28)
+    x.set(s => { s.paddle.sync = true }); x.h.api.speed(1, 33); await wait(() => b.v.W === 33)
+    x.set(s => { s.paddle.on = false }); await wait(() => b.got.slice(-2).join() === 'H0,S0'); expect(x.last('paddle').s).toBe('off')
+  })
+  it.runIf(canWire)('keys the far radio, and types again when the link goes', async () => {
+    const st = await station(), heard: [number, object][] = []; st.h.keyers[0] = lined(heard) as never; st.h.api.mode(1, 'CW')
+    const b = await plug(), w = await pipe(st.p), m = await home(w.p, st.key)
+    m.set(s => { s.paddle.on = true; s.paddle.path = b.path; s.far.buffer = 150 })
+    await wait(() => b.host); await wait(() => m.rig().s.mode === 'CW')
+    await b.send('-.', 'N'); await wait(() => heard.filter(x => 'dtr' in x[1]).length === 4); await wait(() => !st.h['txNow'][0])
+    const k = heard.filter(x => 'dtr' in x[1]).map(x => x[0]), dit = 48
+    expect(Math.abs(k[1] - k[0] - dit * 3)).toBeLessThan(6); expect(Math.abs(k[2] - k[1] - dit)).toBeLessThan(16); expect(Math.abs(k[3] - k[2] - dit)).toBeLessThan(6)
+    expect(m.last('padText')).toBe('N')
+    // the same paddle typed into our window must not key twice
+    const n = heard.length; m.h.api.paddle(1, { dah: false, gap: 50, wpm: 25 }); await nap(250); expect(heard.length).toBe(n)
+    w.cut(); w.hold(); await wait(() => !b.host, 3000)
+  })
+  it.runIf(canWire)('leaves the paddle typing when the station only lets you listen', async () => {
+    const st = await station({ send: false }), b = await plug(), m = await home(st.p, st.key)
+    m.set(s => { s.paddle.on = true; s.paddle.path = b.path }); await wait(() => m.last('paddle')?.s === 'on'); await nap(150); expect(b.host).toBe(false)
+    st.set(s => { s.host.send = true }); await wait(() => b.host)
+    m.set(s => { s.paddle.use = false }); await wait(() => !b.host)
+  })
+  it.runIf(canWire)('says so when something else is on the port', async () => {
+    const b = await plug(); b.quiet = true
+    const x = await start(s => { s.paddle.on = true; s.paddle.path = b.path }); await wait(() => String(x.last('paddle')?.why).includes('like the keyer'), 6000)
+    b.quiet = false; await wait(() => x.last('paddle').s === 'on')
+  })
+})
