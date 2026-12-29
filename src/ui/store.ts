@@ -76,7 +76,18 @@ export const dlg = (k: string | null, a?: unknown) => put({ dlg: k ? { k, a } : 
 export const setEn = (i: number, p: Partial<Entry>) => put(s => { const en = [...s.en] as [Entry, Entry]; en[i] = { ...en[i], ...p }; return { en } })
 
 /** Change settings with a function that edits a copy. */
-export function setCfg(f: (s: Settings) => void) { const n = structuredClone(get().set); f(n); put({ set: n }); return rpc.setSettings(n).catch(fail) }
+export function setCfg(f: (s: Settings) => void) {
+  const n = structuredClone(get().set)
+  f(n); put({ set: n }); saving++
+  return rpc.setSettings(n).catch(fail).finally(() => { if (!--saving && held) { const v = held; held = undefined; gotCfg(v) } })
+}
+// What comes back while saving can be older than what is here. Taking it would undo the newest change, so it waits for the last save.
+let saving = 0, held: Settings | undefined
+function gotCfg(v: Settings) {
+  const o = get().set
+  put(s => ({ set: v, rotor: Object.fromEntries(Object.entries(s.rotor).filter(([id]) => v.rotors.some(r => r.id === id))) }))
+  if (JSON.stringify(o.station) !== JSON.stringify(v.station)) rebuild()
+}
 
 export function defOf(id: string): ContestDef {
   const u = get().udcs.find(x => x.id === id)
@@ -127,7 +138,7 @@ export function applyQso(q: Qso) {
 
 export function start() {
   on('boot', boot)
-  on('settings', v => { const o = get().set; put(s => ({ set: v, rotor: Object.fromEntries(Object.entries(s.rotor).filter(([id]) => v.rotors.some(r => r.id === id))) })); if (JSON.stringify(o.station) !== JSON.stringify(v.station)) rebuild() })
+  on('settings', v => { if (saving) held = v; else gotCfg(v) })
   on('logs', v => put(v))
   on('cur', openCur)
   on('info', i => { const o = get().info; put({ info: i }); if (o && get().eng) { get().eng!.info = i; rebuild(); if (o.callHistory !== i.callHistory) loadHist(i.callHistory) } })
