@@ -15,7 +15,9 @@ export default function Control() {
   useEffect(() => { const f = () => { rpc.watch(nr).catch(() => {}) }; f(); const t = setInterval(f, 4000); return () => clearInterval(t) }, [nr])
   if (kind === 'none') return <div className="p"><Void act="Set up a radio" run={() => dlg('settings', 'radio')}>Connect a radio and all its knobs show up here.</Void></div>
   const t = (tab === 'mem' && !p?.mem) || (tab === 'menu' && !p?.menu) ? 'knobs' : tab
-  return <div className="p rc">
+  // the page buttons sit in the empty corner next to the frequency when the panel is short
+  const tuck = r.connected && !both && h < 600 && w >= 900 && w < 1280
+  return <div className={'p rc' + (tuck ? ' tuck' : '') + (t === 'knobs' ? ' knobs' : '')}>
     {(p?.mem || both) && <div className="bar">{both && <b>{r.name || `Radio ${nr}`}</b>}{p?.mem && <Seg label="Show" v={t} o={[['knobs', 'Controls'], ['mem', 'Memories'], ['menu', 'Radio menu']]} set={setTab} />}<span className="grow" />{!r.connected && <PowerKey nr={nr} />}</div>}
     {!r.connected && <p className="rc-off" role="status">{r.power === 'waking' ? 'Turning the radio on.' : r.error || (r.power === 'off' ? 'The radio is off.' : 'The radio is not answering.')} {!r.power && <button className="plain k-qso" onClick={() => dlg('settings', 'radio')}>Check the port</button>}</p>}
     <div className={'scroll pad' + (h < 560 ? ' low' : '') + (w >= 1280 ? ' wide' : '')} ref={ref}>{t === 'knobs' ? <Knobs i={i} nr={nr} spec={p?.spec ?? []} w={w} h={h} /> : t === 'mem' ? <Memories key={nr} i={i} nr={nr} /> : <Menus key={nr} nr={nr} />}</div>
@@ -119,7 +121,7 @@ function SeekBar({ i, nr }: { i: number; nr: number }) {
       {Array.from({ length: Math.min(60, Math.floor(hi / 1000 / st) - Math.ceil(lo / 1000 / st) + 1) }, (_, k) => (Math.ceil(lo / 1000 / st) + k) * st).map(k => <g key={k}><line x1={px(k * 1000)} x2={px(k * 1000)} y1={base} y2={base + 4} stroke="#2a2416" /><text x={Math.max(16, Math.min(w - 16, px(k * 1000)))} y={h - 3} fontSize={10.5} textAnchor="middle">{k}</text></g>)}
       <line x1={0} x2={w} y1={base} y2={base} stroke="#2a2416" />{path && <path d={path} fill="#2a6a72" fillOpacity={0.55} stroke="#1f5560" strokeWidth={1} />}{lim > 0 && <line x1={0} x2={w} y1={lim} y2={lim} stroke="#8a5a1a" strokeDasharray="3 4" />}
       {found.map(p => { const x = px(p.f), t = p.call || (p.f / 1000).toFixed(1), free = x - 18 > end; if (free) end = x + t.length * 6 - 8; return <g key={p.f}><path d={`M${x - 4} ${y(p.db) - 8}h8l-4 6z`} fill="#ab2318" />{free && <text x={Math.max(18, Math.min(w - 20, x))} y={Math.max(10, y(p.db) - 11)} fontSize={10.5} fontWeight={500} textAnchor="middle">{t}</text>}</g> })}
-      {f >= lo && f <= hi && <rect x={px(f) - 1} y={0} width={2.5} height={base} fill="#cf2f20" />}{!pts.length && <text x={w / 2} y={h / 2 - 2} textAnchor="middle" fontSize={12.5}>{ok ? `Sweep draws the band here. ${mode} from ${Math.round(lo / 1000)} to ${Math.round(hi / 1000)}.` : ''}</text>}</svg>}</div>
+      {f >= lo && f <= hi && <rect x={px(f) - 1} y={0} width={2.5} height={base} fill="#cf2f20" />}{!pts.length && <text x={Math.abs(px(f) - w / 2) < 185 && w > 420 ? (px(f) < w / 2 ? Math.min(w - 170, px(f) + 185) : Math.max(170, px(f) - 185)) : w / 2} y={h / 2 - 2} textAnchor="middle" fontSize={12.5}>{ok ? `Sweep draws the band here. ${mode} from ${Math.round(lo / 1000)} to ${Math.round(hi / 1000)}.` : ''}</text>}</svg>}</div>
   </section>
 }
 function Khz({ v, set }: { v: number; set: (v: number) => void }) { const [t, setT] = useState<string | null>(null); const ok = () => { const n = +(t ?? ''); if (t && n >= 30 && n <= 60000) set(n); setT(null) }; return <input style={{ width: 84 }} inputMode="decimal" value={t ?? v} onChange={e => setT(e.target.value)} onBlur={ok} onKeyDown={e => { if (e.key === 'Enter') ok() }} /> }

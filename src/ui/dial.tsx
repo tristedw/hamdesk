@@ -56,8 +56,8 @@ function Dial({ i, act }: { i: number; act: boolean }) {
 }
 const SEGS = [['CW', 'cw'], ['data', 'dg'], ['phone', 'hi']] as const
 function Scale({ lo, sp, px, h, w, b }: { lo: number; sp: number; px: (f: number) => number; h: number; w: number; b: string }) {
-  const steps = [1, 2, 5, 10, 25, 50, 100, 250, 500], per = sp / 1000 / Math.max(1, w / 9), min = steps.find(s => s >= per) ?? 500, big = [5, 10, 25, 50, 100, 250, 500, 1000].find(s => s >= min * 4 && (s / (sp / 1000)) * w > 54) ?? 1000
-  const thin = h < 70, y = h - (thin ? 17 : 34), t: React.ReactNode[] = []
+  const steps = [1, 2, 5, 10, 25, 50, 100, 250, 500], per = sp / 1000 / Math.max(1, w / 9), min = steps.find(s => s >= per) ?? 500, big = [5, 10, 25, 50, 100, 250, 500, 1000].find(s => s >= min * 4 && (s / (sp / 1000)) * (w - 52) > 54) ?? 1000
+  const thin = h < 70, y = h - (thin ? 18 : 34), t: React.ReactNode[] = []
   for (let k = Math.ceil(lo / 1000 / min) * min; k <= (lo + sp) / 1000; k += min) { const x = px(k * 1000), m = k % big === 0; t.push(<line key={k} x1={x} x2={x} y1={y} y2={y - (m ? 13 : k % (min * 5) === 0 ? 9 : 6)} stroke="#2a2416" strokeWidth={m ? 1.8 : 1} />); if (m) t.push(<text key={'t' + k} x={x} y={y + 13} fontSize={12} fontWeight={500} textAnchor="middle">{k}</text>) }
   const bi = info(b)!
   let from = bi.lo
@@ -76,7 +76,7 @@ function Spots({ i, b, lo, hi, px, w, rows }: { i: number; b: string; lo: number
   }, [m, rev, set, t, b, lo, hi, w, rows])
   const top = rows - 1, foot = rows > 1 ? 64 : 27
   return <g>{l.map(({ p, k, x, a, tw, row }) => <g key={p.id} className="sp" onPointerDown={e => e.stopPropagation()} onClick={() => jump(i, p)} onContextMenu={e => spotMenu(e, i, p)}><title>{`${p.call} ${khz(p.freq)} ${p.comment}`}</title>
-    <line x1={x} x2={x} y1={row < 0 ? foot - 18 : 13 + (top - row) * 15} y2={foot} stroke={INK[k]} strokeWidth={row < 0 ? 1.5 : 1} />
+    <line x1={x} x2={x} y1={row < 0 ? foot - (rows > 1 ? 18 : 11) : 14 + (top - row) * 15} y2={foot} stroke={INK[k]} strokeWidth={row < 0 ? 1.5 : 1} />
     {row >= 0 && <><rect x={a} y={1 + (top - row) * 15} width={tw} height={14} rx={2} fill={p.call === call ? '#fffbe9' : 'transparent'} /><text x={a + 3.5} y={12 + (top - row) * 15} fontSize={11} fontWeight={k === 'mult' || k === 'dbl' ? 600 : 500} style={{ fill: INK[k] }} textDecoration={k === 'dupe' ? 'line-through' : undefined}>{p.call}</text></>}</g>)}</g>
 }
 export function spotMenu(e: React.MouseEvent, i: number, p: StoredSpot) {

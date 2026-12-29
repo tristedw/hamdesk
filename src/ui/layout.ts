@@ -20,7 +20,10 @@ export const panels = {
     try { if (!saved) throw 0; a.fromJSON(saved) } catch { this.preset(SCREENS.some(x => x[0] === now()) ? now()! : 'Contester'); if (!now()) setCfg(s => { s.view.screen = 'Contester' }) }
     // from before there were screens: hold on to what they had
     if (saved && !now()) setCfg(s => { s.layouts = { ...s.layouts, 'My screen': saved }; s.view.screen = 'My screen'; s.look.screens = ['My screen', ...s.look.screens.filter(x => x !== 'My screen')] })
-    let t: ReturnType<typeof setTimeout>
+    let t: ReturnType<typeof setTimeout>, f: ReturnType<typeof setTimeout>
+    // the window or the bars above changed size, so check the entry line still fits
+    const dock = document.querySelector('.dock')
+    if (dock) new ResizeObserver(() => { clearTimeout(f); f = setTimeout(() => window.dispatchEvent(new Event('fit-entry')), 150) }).observe(dock)
     a.onDidLayoutChange(() => { clearTimeout(t); t = setTimeout(() => { if (api) this.keep('current') }, 1500) })
   },
   keep(name: string) { const j = api?.toJSON(); if (j) setCfg(s => { s.layouts = { ...s.layouts, [name]: j } }) },
@@ -66,17 +69,24 @@ export const panels = {
     api.clear()
     const W = window.innerWidth, a = (id: string, ref?: string, dir?: Pos['dir']) => this.add(id, { ref, dir })
     const tabs = (ref: string, ...ids: string[]) => { for (const id of ids) a(id, ref, 'within'); this.front(ref) }
-    const wide = (id: string, width: number) => api!.getPanel(id)?.api.setSize({ width }), side = Math.min(350, W * 0.25), bm = W >= 1700 ? 262 : name === 'Contester' || name === 'Team' ? 236 : 226
+    const wide = (id: string, width: number) => api!.getPanel(id)?.api.setSize({ width }), z = get().set.look.scale, side = Math.min(350 * z, W * 0.25), bm = (W / z >= 1700 ? 262 : 236) * z
     const short = window.innerHeight / get().set.look.scale < 740
     const roomy = W >= 1700 && window.innerHeight / get().set.look.scale >= 960
     // columns first, then split them, so the side columns run the full height
     if (name === 'Simple') { a('entry'); a('check', 'entry', 'right'); wide('check', side); a('score', 'check', 'below'); a('log', 'entry', 'below') }
     else if (name === 'Two radios') { a('bandmap'); a('entry', 'bandmap', 'right'); a('bandmap2', 'entry', 'right'); wide('bandmap', bm); wide('bandmap2', bm); a('log', 'entry', 'below'); a('entry2', 'entry', 'right'); a('check', 'log', 'right'); tabs('check', 'needed', 'rate', 'score'); tabs('log', 'mults', 'cluster', 'map', 'stats'); wide('check', side) }
     else if (name === 'Team') { a('bandmap'); a('entry', 'bandmap', 'right'); a('team', 'entry', 'right'); wide('bandmap', bm); wide('team', 390); a('check', 'team', 'below'); tabs('check', 'needed', 'rate', 'score'); a('log', 'entry', 'below'); tabs('log', 'mults', 'cluster', 'skeds', 'stats', 'map') }
+    // tiny window, or very large text: one column, the bandmap is a tab
+    else if (W / z < 800 && ['Digital', 'Radio', 'Contester'].includes(name)) {
+      if (name === 'Radio') { a('control'); tabs('control', 'entry', 'bandmap', 'log') }
+      else { a('entry'); a(name === 'Digital' ? 'digi' : 'log', 'entry', 'below'); tabs(name === 'Digital' ? 'digi' : 'log', ...(name === 'Digital' ? ['wsjt', 'log'] : []), 'bandmap', 'check', 'rate', 'needed', 'score', 'mults') }
+    }
+    else if (name === 'Digital' && W / z < 1180) { a('bandmap'); a('entry', 'bandmap', 'right'); wide('bandmap', bm); a('digi', 'entry', 'below'); tabs('digi', 'wsjt', 'log', 'check', 'needed', 'score', 'rate', 'mults') }
     else if (name === 'Digital') { a('bandmap'); a('entry', 'bandmap', 'right'); a('wsjt', 'entry', 'right'); wide('bandmap', bm); wide('wsjt', 400); a('check', 'wsjt', 'below'); tabs('check', 'needed', 'score', 'rate'); a('digi', 'entry', 'below'); tabs('digi', 'log', 'mults') }
     else if (name === 'Radio') { a('bandmap'); a('control', 'bandmap', 'right'); wide('bandmap', bm); if (short) tabs('control', 'entry'); else a('entry', 'control', 'below'); if (roomy) a('log', 'entry', 'below') }
     else if (name === 'Listen') { a('cwread'); a('spectrum', 'cwread', 'right'); wide('cwread', W * 0.42); if (PANELS.some(p => p[0] === 'noise')) a('noise', 'cwread', 'above'); if (short) tabs('spectrum', 'entry'); else a('entry', 'spectrum', 'below') }
     else if (name === 'Rotor') { a('rotor'); tabs('rotor', 'entry', 'log') }
+    else if (W / z < 1180) { a('bandmap'); a('entry', 'bandmap', 'right'); wide('bandmap', bm); a('log', 'entry', 'below'); tabs('log', 'check', 'rate', 'needed', 'score', 'mults', 'cluster', 'stats', 'map') }
     else { a('bandmap'); a('entry', 'bandmap', 'right'); a('check', 'entry', 'right'); wide('bandmap', bm); wide('check', side); a('rate', 'check', 'below'); tabs('rate', 'score'); tabs('check', 'needed'); a('log', 'entry', 'below'); tabs('log', 'mults', 'cluster', 'stats', 'map') }
     const flat = name === 'Radio' || name === 'Listen'
     if (!short || !flat) api.getPanel('entry')?.api.setSize({ height: name === 'Two radios' ? 330 : flat ? 206 : 282 })

@@ -75,18 +75,17 @@ export function App() {
 }
 function Toasts() { const t = useS(s => s.toasts); return <div className="toasts" aria-live="polite">{t.map(x => <div key={x.id} className={'toast ' + x.level}><span className="sel">{x.text}</span>{x.act && <button onClick={() => { x.act!.run(); drop(x.id) }}>{x.act.label}</button>}<button aria-label="Dismiss" onClick={() => drop(x.id)}><X size={14} /></button></div>)}</div> }
 
-const Lamp = ({ on, bad, l, t, go }: { on: boolean; bad?: boolean; l: string; t: string; go: () => void }) => <button className={'lamp' + (bad ? ' bad' : on ? ' on' : '')} title={t} onClick={go}><i />{l}</button>
+const Lamp = ({ on, bad, l, t, go }: { on: boolean; bad?: boolean; l: string; t: string; go: () => void }) => <button className={'lamp' + (bad ? ' bad' : on ? ' on' : '')} title={t} aria-label={l} onClick={go}><i /><span>{l}</span></button>
 function Top() {
-  const info = useS(s => s.info), eng = useS(s => s.eng), rev = useS(s => s.rev), tick = useS(s => s.tick), radios = useS(s => s.radios), nodes = useS(s => s.nodes), peers = useS(s => s.peers), set = useS(s => s.set), ws = useS(s => s.ws), ls = useS(s => s.lastScore), rot = useS(s => s.rotor), tx = useS(s => s.tx), far = useS(s => s.far), pad = useS(s => s.paddle), host = useS(s => s.host)
+  const info = useS(s => s.info), eng = useS(s => s.eng), rev = useS(s => s.rev), tick = useS(s => s.tick), radios = useS(s => s.radios), nodes = useS(s => s.nodes), peers = useS(s => s.peers), set = useS(s => s.set), ws = useS(s => s.ws), ls = useS(s => s.lastScore), rot = useS(s => s.rotor), tx = useS(s => s.tx), far = useS(s => s.far), pad = useS(s => s.paddle), host = useS(s => s.host), keyed = useS(s => s.panels).map(p => !!p?.menu)
   const now = Date.now(), r = eng ? rates(eng.qsos, now) : null, t = eng?.totals(), nr = set.so === 'SO2R' ? 2 : 1, k = keysOf(actions.find(a => a.id === 'palette')!)[0]
   return <header className="top">
     <button className="plain contest cut" title="Logs and contest setup" onClick={e => menu({ clientX: e.currentTarget.getBoundingClientRect().left, clientY: 40, preventDefault: () => {} }, [{ l: 'Start a new log', run: () => dlg('newlog') }, { l: 'Open another log', run: () => dlg('logs') }, ...(info ? [{ l: 'Edit this entry', run: () => dlg('newlog', 'edit') }, { l: 'Export', run: () => dlg('export') }] : []), { l: 'Import', run: () => dlg('import') }])}>{info?.name ?? 'No log open'}</button>
-    {eng && t && r && STATS.map(([k, l, , f]) => set.look.top.includes(k) && (k !== 'mults' || t.mults > 0) && <span key={k} className={'stat' + (k === 'points' || k === 'contacts' ? '' : ' opt')}><b>{f(eng, now)}</b> <span className="dim">{l}</span></span>)}
-    <span className="grow" />
+    <div className="stats">{eng && t && r && STATS.map(([k, l, , f]) => set.look.top.includes(k) && (k !== 'mults' || t.mults > 0) && <span key={k} className={'stat'}><b>{f(eng, now)}</b> <span className="dim">{l}</span></span>)}</div>
     <div className="lamps">
       <UpdateLamp />
       {tx.nr > 0 && <span className="lamp tx cut" style={{ maxWidth: 190 }}><i />{tx.text}</span>}
-      {set.rigs.slice(0, nr).map((c, i) => c.kind !== 'none' && <Lamp key={i} on={!!radios[i]?.connected} bad={!radios[i]?.connected} l={nr > 1 ? `Radio ${i + 1}` : 'Radio'} t={radios[i]?.connected ? `${c.name} is connected` : radios[i]?.error || (radios[i]?.power ? 'The radio is off' : 'The radio is not answering')} go={() => dlg('settings', 'radio')} />)}
+      {set.rigs.slice(0, nr).map((c, i) => c.kind !== 'none' && !(radios[i]?.connected && keyed[i]) && <Lamp key={i} on={!!radios[i]?.connected} bad={!radios[i]?.connected} l={nr > 1 ? `Radio ${i + 1}` : 'Radio'} t={radios[i]?.connected ? `${c.name} is connected` : radios[i]?.error || (radios[i]?.power ? 'The radio is off' : 'The radio is not answering')} go={() => dlg('settings', 'radio')} />)}
       {[1, 2].slice(0, nr).map(n => <PowerKey key={n} nr={n} name={nr > 1 ? `radio ${n}` : 'radio'} />)}
       {set.rigs[0].kind === 'none' && <Lamp on={false} l="No radio" t="Set up a radio" go={() => dlg('settings', 'radio')} />}
       {set.rotors.map(c => c.kind !== 'none' && <Lamp key={c.id} on={rot[c.id] !== undefined} bad={rot[c.id] === undefined} l={`${c.name} ${rot[c.id] === undefined ? '' : pad3(rot[c.id])}`} t={rot[c.id] === undefined ? `${c.name} is not answering` : `${c.name} points at ${rot[c.id]}`} go={() => panels.open('rotor')} />)}

@@ -9,7 +9,7 @@ import { rpc } from '../rpc.ts'
 
 export default function Log() {
   const eng = useS(s => s.eng), rev = useS(s => s.rev), dense = useS(s => s.set.look.density)
-  const [q, setQ] = useState(''), [sort, setSort] = useState<[string, 1 | -1]>(['ts', 1]), [top, setTop] = useState(0), [sc, { h }] = useSize<HTMLDivElement>(), find = useRef<HTMLInputElement>(null), stick = useRef(true), [hide, setHide] = useView<string[]>('log.hide', ['stn', 'zone', 'cty', 'radio']), [odd, setOdd] = useView('log.unknown', false), [sel, setSel] = useState<Set<string>>(new Set()), from0 = useRef(''), scp = useS(s => s.scp)
+  const [q, setQ] = useState(''), [sort, setSort] = useState<[string, 1 | -1]>(['ts', 1]), [top, setTop] = useState(0), [sc, { w, h }] = useSize<HTMLDivElement>(), find = useRef<HTMLInputElement>(null), stick = useRef(true), [hide, setHide] = useView<string[]>('log.hide', ['stn', 'zone', 'cty', 'radio']), [odd, setOdd] = useView('log.unknown', false), [sel, setSel] = useState<Set<string>>(new Set()), from0 = useRef(''), scp = useS(s => s.scp)
   const rh = dense === 'compact' ? 21 : 24
   useEffect(() => { const f = () => { find.current?.focus(); find.current?.select() }; window.addEventListener('find-log', f); return () => window.removeEventListener('find-log', f) }, [])
   const all = useMemo(() => {
@@ -22,7 +22,12 @@ export default function Log() {
       { k: 'mult', l: 'New mults', w: 96, v: (x: Qso) => sc2.get(x.id)?.mults.join(' ') ?? '' }, { k: 'pts', l: 'Pts', w: 50, v: (x: Qso) => (sc2.get(x.id)?.dupe ? 'dupe' : String(sc2.get(x.id)?.points ?? 0)) }, { k: 'run', l: 'Run', w: 46, v: (x: Qso) => (x.run ? 'Run' : 'S&P') }, { k: 'op', l: 'Op', w: 70, v: (x: Qso) => x.op }, { k: 'note', l: 'Note', w: 150, v: (x: Qso) => x.note ?? '' },
       { k: 'cty', l: 'Country', w: 130, v: (x: Qso) => cty.c.lookup(x.call)?.name ?? '' }, { k: 'zone', l: 'CQ zone', w: 70, v: (x: Qso) => String(cty.c.lookup(x.call)?.cqz ?? '') }, { k: 'radio', l: 'Radio', w: 56, v: (x: Qso) => String(x.radio) }, { k: 'stn', l: 'Station', w: 90, v: (x: Qso) => x.station },
     ]
-  }, [eng, rev]), cols = useMemo(() => all.filter(c => !hide.includes(c.k)), [all, hide])
+  }, [eng, rev]), cols = useMemo(() => {
+    const l = all.filter(c => !hide.includes(c.k)), over = () => w > 0 && l.reduce((n, c) => n + c.w, 0) > w
+    // when it gets tight, leave out what says nothing: no notes, or one operator for the whole log
+    for (const k of ['note', 'op', 'mult'] as const) { const n = l.findIndex(c => c.k === k); if (n >= 0 && eng && over() && (k === 'note' ? !eng.qsos.some(x => x.note) : k === 'op' ? new Set(eng.qsos.map(x => x.op)).size < 2 : !eng.qsos.some(x => eng.scored.get(x.id)?.mults.length))) l.splice(n, 1) }
+    return over() ? l.map(c => ({ ...c, w: ({ call: 92, snt: 66, mult: 86 } as Record<string, number>)[c.k] ?? c.w })) : l
+  }, [all, hide, w])
   const rows = useMemo(() => {
     if (!eng) return []
     const t = q.trim().toUpperCase(), c = all.find(x => x.k === sort[0])

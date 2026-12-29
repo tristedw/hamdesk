@@ -4,7 +4,7 @@ import { feature, mesh } from 'topojson-client'
 import type { Topology, GeometryCollection } from 'topojson-specification'
 import world from 'world-atlas/countries-110m.json'
 import { bandAt, cty, dlg, fail, histMap, setCfg, toast, useS } from '../store.ts'
-import { Chk, D, Seg, Void, menu, useView } from '../bits.tsx'
+import { Chk, D, Seg, Void, menu, useSize, useView } from '../bits.tsx'
 import { rpc } from '../rpc.ts'
 import * as L from '../logic.ts'
 import { bearing, distance, gridToLL, isGrid, llToGrid, subsolar } from '../../core/geo.ts'
@@ -33,9 +33,9 @@ export function RotorPanel() {
       {s.online && <span className={'rt-st' + (s.fault ? ' warn' : run ? ' run' : '')}>{s.fault ? `Fault: ${s.msg}` : s.st === 'wait' ? 'Waiting to reverse' : s.ph ? 'Calibrating' : s.st === 'cw' ? 'Turning CW' : s.st === 'ccw' ? 'Turning CCW' : 'Stopped'}</span>}
       <span className="grow" />{s.online && <button className="b sm quick" onClick={() => act(c.id, { t: 'stop' })}>Stop</button>}<Seg v={tab} o={[['turn', 'Turn'], ['setup', 'Set up']]} set={setTab} label="Rotor pages" />
     </div>
+    {!s.online && <div className="rt-note"><span>{s.msg.replace(/^Error: /, '') || 'Looking for the controller'}</span><button className="b sm" onClick={() => dlg('settings', 'rotors')}>Check the connection</button></div>}
+    {s.online && s.cal === false && !s.ph && <div className="rt-note"><span>Not calibrated yet, so it will not turn to a heading.</span><button className="b sm" onClick={() => setTab('setup')}>Calibrate</button></div>}
     <div className="scroll">
-      {!s.online && <div className="rt-note"><span>{s.msg.replace(/^Error: /, '') || 'Looking for the controller'}</span><button className="b sm" onClick={() => dlg('settings', 'rotors')}>Check the connection</button></div>}
-      {s.online && s.cal === false && !s.ph && <div className="rt-note"><span>Not calibrated yet, so it will not turn to a heading.</span><button className="b sm" onClick={() => setTab('setup')}>Calibrate</button></div>}
       {tab === 'turn' ? <Turn c={c} s={s} others={list.filter(x => x.id !== c.id).map(x => all[x.id]).filter(x => x?.online && x.az >= 0)} /> : <Setup c={c} s={s} />}
     </div>
   </div>
@@ -51,26 +51,26 @@ function Turn({ c, s, others }: { c: RotorCfg; s: RotorState; others: RotorState
 }
 
 function Glass({ c, s, go }: { c: RotorCfg; s: RotorState; go: (d: number) => void }) {
-  const m = s.mem, over = m ? m.range - 360 : 0, on = s.online && s.az >= 0, pct = (r: number) => `${Math.min(100, Math.max(0, (r / m!.range) * 100))}%`, start = m ? wrap(m.start - c.offset) : 0
-  const tick = useMemo(() => Array.from({ length: 72 }, (_, i) => { const d = i * 5, big = d % 30 === 0, [x1, y1] = xy(d, 148), [x2, y2] = xy(d, big ? 134 : d % 10 ? 143 : 139); return <line key={d} x1={x1} y1={y1} x2={x2} y2={y2} className={big ? 't1' : 't2'} /> }), [])
-  const click = (e: React.MouseEvent<SVGSVGElement>) => { const q = e.currentTarget.getBoundingClientRect(), x = e.clientX - q.left - q.width / 2, y = e.clientY - q.top - q.height / 2; if (Math.hypot(x, y) > q.width * 0.05) go((Math.atan2(x, -y) * 180) / Math.PI) }
+  const m = s.mem, over = m ? m.range - 360 : 0, on = s.online && s.az >= 0, pct = (r: number) => `${Math.min(100, Math.max(0, (r / m!.range) * 100))}%`, start = m ? wrap(m.start - c.offset) : 0, [ref, sz] = useSize<HTMLElement>(), u = Math.min(1.6, Math.max(1, 320 / Math.max(1, Math.min(sz.h - 20, sz.w * 0.5))))
+  const tick = useMemo(() => Array.from({ length: 72 }, (_, i) => { const d = i * 5, big = d % 30 === 0, [x1, y1] = xy(d, 124), [x2, y2] = xy(d, big ? 110 : d % 10 ? 119 : 115); return <line key={d} x1={x1} y1={y1} x2={x2} y2={y2} className={big ? 't1' : 't2'} /> }), [])
+  const click = (e: React.MouseEvent<SVGSVGElement>) => { const q = e.currentTarget.getBoundingClientRect(), x = e.clientX - q.left - q.width / 2, y = e.clientY - q.top - q.height / 2; if (Math.hypot(x, y) > Math.min(q.width, q.height) * 0.05) go((Math.atan2(x, -y) * 180) / Math.PI) }
   const key = (e: React.KeyboardEvent) => { const n = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (n && on) { e.preventDefault(); e.stopPropagation(); go(s.az + n * (e.shiftKey ? 10 : 1)) } }
-  return <section className={'glass' + (on ? '' : ' off')} aria-label="Heading">
+  return <section ref={ref} className={'glass' + (on ? '' : ' off')} aria-label="Heading">
     <svg className="dialr" viewBox="-160 -160 320 320" tabIndex={0} role="slider" aria-label={`${c.name}, click to turn`} aria-valuemin={0} aria-valuemax={359} aria-valuenow={on ? Math.round(s.az) % 360 : undefined} onClick={click} onKeyDown={key}>
-      <circle r={150} className="face" />
-      {over > 0 && <path d={arc(start, start + over, 150)} className="over"><title>Can be reached two ways</title></path>}
+      <circle r={126} className="face" />
+      {over > 0 && <path d={arc(start, start + over, 126)} className="over"><title>Can be reached two ways</title></path>}
       {tick}
-      {Array.from({ length: 12 }, (_, i) => { const d = i * 30, card = d % 90 === 0, [x, y] = xy(d, card ? 112 : 116); return <text key={d} x={x} y={y} textAnchor="middle" dominantBaseline="central" className={card ? 'card' : ''}>{card ? 'NESW'[d / 90] : d}</text> })}
-      {m && <line y1={-150} y2={-126} className="endstop" transform={`rotate(${start})`}><title>End stop</title></line>}
-      {s.tgt >= 0 && <g transform={`rotate(${s.tgt})`} className="aim"><line y1={-20} y2={-128} /><circle cy={-128} r={5} /></g>}
-      {on && <g transform={`rotate(${s.az})`}><path d="M0,-132L7,-18L-7,-18Z" className="hand" /><path d="M0,40L5,-18L-5,-18Z" className="tail" /></g>}
+      {Array.from({ length: 12 }, (_, i) => { const d = i * 30, card = d % 90 === 0, [x, y] = xy(d, 145); return <text key={d} x={x} y={y} textAnchor="middle" dominantBaseline="central" className={card ? 'card' : ''} style={{ fontSize: (card ? 17 : 12) * u }}>{card ? 'NESW'[d / 90] : d}</text> })}
+      {m && <line y1={-126} y2={-104} className="endstop" transform={`rotate(${start})`}><title>End stop</title></line>}
+      {s.tgt >= 0 && <g transform={`rotate(${s.tgt})`} className="aim"><line y1={-20} y2={-103} /><circle cy={-108} r={5} /></g>}
+      {on && <g transform={`rotate(${s.az})`}><path d="M0,-108L7,-18L-7,-18Z" className="hand" /><path d="M0,40L5,-18L-5,-18Z" className="tail" /></g>}
       <circle r={9} className="hub" />
     </svg>
     <div className="readout">
       <div className="heading" aria-live="polite">{on ? <D v={pad3(s.az)} /> : '---'}<sup>°</sup></div>
       <div className="way">{!on ? 'No heading yet' : s.st === 'cw' || s.st === 'ccw' ? <span className="run">Turning {s.st === 'cw' ? 'clockwise' : 'counter clockwise'}</span> : <>Pointing <b>{compass(s.az)}</b></>}</div>
-      {m && s.raw !== undefined && <div className="travel"><div className="ends"><span>CCW stop</span><span>{Math.round(s.raw)} of {m.range} degrees</span><span>CW stop</span></div><div className="track">{over > 0 && <i className="two" style={{ width: pct(over) }} />}{over > 0 && <i className="two lo" style={{ width: pct(over) }} />}{s.rawTgt !== undefined && <i className="to" style={{ left: pct(s.rawTgt) }} />}<i className="at" style={{ left: pct(s.raw) }} /></div></div>}
-      <dl><div><dt>Target</dt><dd>{s.tgt >= 0 ? `${Math.round(s.tgt) % 360}°` : 'None'}</dd></div>{s.adc !== undefined && <div><dt>Sensor</dt><dd>{s.adc.toFixed(1)}</dd></div>}<div><dt>Controller</dt><dd>{s.online ? s.msg || 'Ready' : 'Offline'}</dd></div></dl>
+      {m && s.raw !== undefined && <div className="travel"><div className="ends"><span>CCW stop</span><span>CW stop</span></div><div className="track">{over > 0 && <i className="two" style={{ width: pct(over) }} />}{over > 0 && <i className="two lo" style={{ width: pct(over) }} />}{s.rawTgt !== undefined && <i className="to" style={{ left: pct(s.rawTgt) }} />}<i className="at" style={{ left: pct(s.raw) }} /></div></div>}
+      <dl><div><dt>Target</dt><dd>{s.tgt >= 0 ? `${Math.round(s.tgt) % 360}°` : 'None'}</dd></div>{m && s.raw !== undefined && <div><dt>Travel</dt><dd>{Math.round(s.raw)} of {m.range}°</dd></div>}{s.adc !== undefined && <div><dt>Sensor</dt><dd>{s.adc.toFixed(1)}</dd></div>}<div><dt>Controller</dt><dd>{s.online ? s.msg.replace(/^./, x => x.toUpperCase()) || 'Ready' : 'Offline'}</dd></div></dl>
     </div>
   </section>
 }
@@ -93,10 +93,10 @@ function Deck({ c, s, go }: { c: RotorCfg; s: RotorState; go: (d: number) => voi
     <form className="row wrap" onSubmit={e => { e.preventDefault(); if (n === null) return toast('Type a heading from 0 to 359', 'warn'); go(n) }}>
       <input className="deg" aria-label="Heading in degrees" inputMode="numeric" placeholder="Heading" value={v} onChange={e => setV(e.target.value.replace(/\D/g, '').slice(0, 3))} /><button className="b main">Turn</button>
       {name === null ? <button type="button" className="b" disabled={n === null} onClick={() => setName('')}>Save as preset</button> : <><input autoFocus aria-label="Preset name" placeholder="EU, JA" style={{ width: 84 }} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); keep() } if (e.key === 'Escape') { e.stopPropagation(); setName(null) } }} /><button type="button" className="b" onClick={keep}>Save {v}</button></>}
+      <button type="button" className="b" disabled={!call} onClick={() => L.turn(i)}>Turn to {call || 'the call'}</button><button type="button" className="b" disabled={!call} onClick={() => L.turn(i, true)}>Long path</button>
     </form>
-    <div className="row wrap"><button className="b" disabled={!call} onClick={() => L.turn(i)}>Turn to {call || 'the call'}</button><button className="b" disabled={!call} onClick={() => L.turn(i, true)}>Long path</button></div>
-    <div className="pre">{ROSE.map((r, k) => <button key={r} className="b" title={`Turn to ${k * 45}`} onClick={() => go(k * 45)}><span>{r}</span><small>{k * 45}°</small></button>)}
-      {pre.map((p, k) => <button key={k + p.name} className="b mine" title="Right click to remove" onClick={() => go(p.deg)} onContextMenu={e => menu(e, [{ l: `Remove ${p.name}`, run: () => { setCfg(x => { x.aim.presets.splice(k, 1) }) } }])}><span>{p.name}</span><small>{p.deg}°</small></button>)}</div>
+    <div className="pre">{ROSE.map((r, k) => <button key={r} className="b" title={`Turn to ${k * 45}`} onClick={() => go(k * 45)}><span>{r}</span><small>{k * 45}°</small></button>)}</div>
+    {pre.length > 0 && <div className="pre own">{pre.map((p, k) => <button key={k + p.name} className="b mine" title="Right click to remove" onClick={() => go(p.deg)} onContextMenu={e => menu(e, [{ l: `Remove ${p.name}`, run: () => { setCfg(x => { x.aim.presets.splice(k, 1) }) } }])}><span>{p.name}</span><small>{p.deg}°</small></button>)}</div>}
     {canJog(c.kind) && <div className="row jogs"><Hold id={c.id} dir={-1}>Hold for CCW</Hold><Hold id={c.id} dir={1}>Hold for CW</Hold></div>}
     <button className={'halt' + (s.st !== 'idle' ? ' live' : '')} disabled={!s.online} title="Esc in this panel, Ctrl Alt J anywhere" onClick={() => act(c.id, { t: 'stop' })}>Stop</button>
   </section>
@@ -108,12 +108,12 @@ const R = 290, FAR = Math.PI * 6371
 interface Pin { ll: LL; name: string; src: string }
 function BeamMap({ s, others, go }: { s: RotorState; others: RotorState[]; go: (d: number) => void }) {
   const st = useS(x => x.set.station), beam = useS(x => x.set.aim.beam), min = useS(x => Math.floor(x.tick / 60)), me = home(st.grid, st.call)
-  const [z, setZ] = useState({ k: 1, x: 0, y: 0 }), [cur, setCur] = useState<LL | null>(null), [pin, setPin] = useState<Pin | null>(null), [q, setQ] = useState(''), [say, setSay] = useState(''), svg = useRef<SVGSVGElement>(null), drag = useRef<{ x: number; y: number; zx: number; zy: number; far: boolean } | null>(null), ask = useRef(0)
+  const [z, setZ] = useState({ k: 1, x: 0, y: 0 }), [cur, setCur] = useState<LL | null>(null), [pin, setPin] = useState<Pin | null>(null), [q, setQ] = useState(''), [say, setSay] = useState(''), svg = useRef<SVGSVGElement>(null), [box, bs] = useSize<HTMLDivElement>(), drag = useRef<{ x: number; y: number; zx: number; zy: number; far: boolean } | null>(null), ask = useRef(0)
   const lat = me?.[0] ?? 0, lon = me?.[1] ?? 0
   const m = useMemo(() => { const proj = geoAzimuthalEquidistant().rotate([-lon, -lat]).scale(R / Math.PI).translate([0, 0]).clipAngle(179.9).precision(0.3), p = geoPath(proj); return { proj, p, land: p(land) ?? '', edges: p(edges) ?? '', grat: p(geoGraticule10()) ?? '' } }, [lat, lon])
   const night = useMemo(() => { const [a, b] = subsolar(Date.now()); return m.p(geoCircle().center([b > 0 ? b - 180 : b + 180, -a]).radius(90)()) ?? '' }, [m, min])
   const hold = (k: number, x: number, y: number) => { const lim = 320 * (k - 1); return { k, x: Math.min(lim, Math.max(-lim, x)), y: Math.min(lim, Math.max(-lim, y)) } }
-  const at = (e: { clientX: number; clientY: number }) => { const b = svg.current!.getBoundingClientRect(), f = 640 / b.width; return [(e.clientX - b.left) * f - 320, (e.clientY - b.top) * f - 320] as const }
+  const at = (e: { clientX: number; clientY: number }) => { const b = svg.current!.getBoundingClientRect(), f = 640 / Math.min(b.width, b.height); return [(e.clientX - b.left - b.width / 2) * f, (e.clientY - b.top - b.height / 2) * f] as const }
   const zoom = (by: number, px = 0, py = 0) => setZ(o => { const k = Math.min(12, Math.max(1, o.k * by)), f = k / o.k; return hold(k, px - (px - o.x) * f, py - (py - o.y) * f) })
   useEffect(() => { const el = svg.current; if (!el) return; const f = (e: WheelEvent) => { e.preventDefault(); const [x, y] = at(e); zoom(Math.exp(-e.deltaY * 0.0016), x, y) }; el.addEventListener('wheel', f, { passive: false }); return () => el.removeEventListener('wheel', f) }, [!me])
   if (!me) return <section className="beam none"><p>Set your grid square and a map of true headings shows up here.</p><button className="b" onClick={() => dlg('settings', 'station')}>Set the grid</button></section>
@@ -138,9 +138,9 @@ function BeamMap({ s, others, go }: { s: RotorState; others: RotorState[]; go: (
     setSay(`Searching for ${t}`)
     try { const p = await rpc.findPlace(t); if (p) done({ ll: [p.lat, p.lon], name: p.name, src: 'from OpenStreetMap' }); else if (n === ask.current) setSay(`Nothing found for ${t}`) } catch { if (n === ask.current) setSay('The place search did not answer. Calls and grids work without internet.') }
   }
-  const P = pin && m.proj([pin.ll[1], pin.ll[0]]), pb = pin ? bearing(me, pin.ll) : 0, on = s.online && s.az >= 0, k = z.k, show = cur ?? null, sb = show ? bearing(me, show) : 0
+  const P = pin && m.proj([pin.ll[1], pin.ll[0]]), pb = pin ? bearing(me, pin.ll) : 0, on = s.online && s.az >= 0, k = z.k, u = Math.min(2, 640 / Math.max(1, Math.min(bs.w, bs.h))) /* letters stay the same size on a small map */, show = cur ?? null, sb = show ? bearing(me, show) : 0
   return <section className="beam" aria-label="Map">
-    <div className="mapw"><svg ref={svg} viewBox="-320 -320 640 640" tabIndex={0} aria-label="Map centred on your station. Click to turn there, shift click for long path."
+    <div className="mapw" ref={box}><svg ref={svg} viewBox="-320 -320 640 640" tabIndex={0} aria-label="Map centred on your station. Click to turn there, shift click for long path."
       onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); const [x, y] = at(e); drag.current = { x, y, zx: z.x, zy: z.y, far: false } }}
       onPointerMove={e => { const d = drag.current; if (d) { const [x, y] = at(e); if (Math.hypot(x - d.x, y - d.y) > 5) d.far = true; if (d.far) setZ(o => hold(o.k, d.zx + x - d.x, d.zy + y - d.y)) } setCur(spot(e)) }}
       onPointerUp={e => { const d = drag.current; drag.current = null; if (!d || d.far) return; const l = spot(e); if (l) { setSay(''); aim({ ll: l, name: llToGrid(l[0], l[1]), src: '' }, e.shiftKey) } }}
@@ -156,13 +156,13 @@ function BeamMap({ s, others, go }: { s: RotorState; others: RotorState[]; go: (
           {s.tgt >= 0 && <line y2={-R} className="want" transform={`rotate(${s.tgt})`} />}
           {P && <><line x2={P[0]} y2={P[1]} className="path" /><line x2={xy(pb + 180, R)[0]} y2={xy(pb + 180, R)[1]} className="path long" /></>}
         </g>
-        {[5000, 10000, 15000].map(d => <text key={d} x={4 / k} y={-(d / FAR) * R - 3 / k} fontSize={11 / k}>{d / 1000}k km</text>)}
+        {[5000, 10000, 15000].map(d => <text key={d} x={4 / k} y={-(d / FAR) * R - 3 / k} fontSize={(10.5 * u) / k} strokeWidth={(3 * u) / k} className="dist">{d / 1000}k km</text>)}
         <circle r={R} className="rim" />
-        {Array.from({ length: 12 }, (_, i) => { const d = i * 30, card = d % 90 === 0, [x, y] = xy(d, R + 17); return <text key={d} x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={(card ? 17 : 12) / Math.sqrt(k)} className={card ? 'card' : ''}>{card ? 'NESW'[d / 90] : d}</text> })}
+        {Array.from({ length: 12 }, (_, i) => { const d = i * 30, card = d % 90 === 0, [x, y] = xy(d, R + 16); return <text key={d} x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={((card ? 14 : 11) * u) / Math.sqrt(k)} className={card ? 'card' : ''}>{card ? 'NESW'[d / 90] : d}</text> })}
         {P && <g transform={`translate(${P[0]} ${P[1]})`} className="pin"><circle r={9 / k} /><circle r={3 / k} className="dot" /></g>}
         <circle r={5 / k} className="qth" />
       </g>
-    </svg><div className="zoom"><button className="gb" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button><button className="gb" aria-label="Zoom out" onClick={() => zoom(1 / 1.6)}>−</button><button className="gb" onClick={() => setZ({ k: 1, x: 0, y: 0 })}>Fit</button></div></div>
+    </svg><div className="zoom"><button className="gb" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button><button className="gb" aria-label="Zoom out" onClick={() => zoom(1 / 1.6)}>−</button></div>{k > 1 && <button className="gb fit" onClick={() => setZ({ k: 1, x: 0, y: 0 })}>Whole map</button>}</div>
     <div className="mside">
       <form onSubmit={e => { e.preventDefault(); find() }}><label>Point at<input value={q} placeholder="Call, grid or place" autoComplete="off" spellCheck={false} onChange={e => setQ(e.target.value)} /></label><button className="gb hot">Turn</button></form>
       <p className="say" aria-live="polite">{say}</p>
