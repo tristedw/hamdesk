@@ -33,6 +33,7 @@ Settings, Updates.
   [G-450ADC controller](https://github.com/tristedw/rotor-controller) and the
   common commercial boxes
 - CW by WinKeyer, radio or serial line, RTTY and PSK, voice messages, WSJT-X link
+- Noise canceller for voice and CW, live or on a recording
 - Clusters, bandmap, two radios, several computers on one log
 - Practice mode with a pretend radio and callers
 - A side bar that swaps between screens for contesting, the radio, listening, digital

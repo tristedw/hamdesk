@@ -6,5 +6,6 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
 import { start } from './store.ts'
 import { follow } from './logic.ts'
-start(); follow()
+import { noiseStart } from './noise.ts'
+start(); follow(); noiseStart()
 createRoot(document.getElementById('root')!).render(<App />)

@@ -6,4 +6,5 @@ await build({ ...common, entryPoints: ['src/main/swapper.ts'], outfile: 'dist/sw
 await build({ ...common, entryPoints: ['src/main/server.ts'], outfile: 'dist/server.cjs' })
 fs.mkdirSync('dist/data', { recursive: true })
 fs.copyFileSync('data/bigcty.json', 'dist/data/bigcty.json')
+fs.cpSync('data/noise', 'dist/data/noise', { recursive: true })
 fs.copyFileSync('native/hdwin.exe', 'dist/hdwin.exe')

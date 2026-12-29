@@ -5,6 +5,7 @@ import { defaultFilter } from './spots.ts'
 import type { CutStyle } from './call.ts'
 import type { RotorKind } from './rotor.ts'
 import type { BandPlan } from './bands.ts'
+import { noiseDefaults, type NoiseSet } from './noise/route.ts'
 
 export interface PortCfg { path: string; baud: number; data?: 5 | 7 | 8; parity?: 'none' | 'even' | 'odd'; stop?: 1 | 1.5 | 2; dtr?: 'on' | 'off' | 'cw' | 'ptt'; rts?: 'on' | 'off' | 'cw' | 'ptt' | 'handshake'; hupcl?: boolean }
 export type RigKind = 'none' | 'sim' | 'icom' | 'kenwood' | 'elecraft' | 'yaesu' | 'yaesu5' | 'yaesuold' | 'tentec' | 'alinco' | 'flex' | 'tci' | 'hamlib'
@@ -120,6 +121,7 @@ export interface Settings {
   scpDate: string
   backupDir: string
   update: { auto: boolean }
+  noise: NoiseSet
 }
 
 const port = (baud = 38400): PortCfg => ({ path: '', baud, data: 8, parity: 'none', stop: 1, dtr: 'off', rts: 'off' })
@@ -158,6 +160,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
     tune: { ssbStep: 100, cwStep: 20, pgStep: 1000, ssbTol: 500, cwTol: 300, wipeOnQsy: true, autoRun: true, resetRx: true, modeFrom: 'radio', always: 'CW', topAfterLog: false, spotMode: false, snap: true }, plan: {},
     log: { warnZone: true, showQ: true, keepSerial: true, clearExchOnCall: true, historyOn: true, confirmDelete: true, mouseTune: true, markUnknown: true, skipNonMults: false },
     keys: {}, macros: [], view: {}, expected: {}, look: lookNow(), access: { speak: false, check: true, logged: true, freq: true, notes: true, voice: '', rate: 1.2, vol: 1, phonetic: false, flash: false }, layouts: {}, ctyDate: '', scpDate: '', backupDir: '', update: { auto: true },
+    noise: noiseDefaults(),
   }
 }
 

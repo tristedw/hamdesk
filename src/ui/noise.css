@@ -1,0 +1,11 @@
+.nc .bar { flex-wrap: nowrap; } .nc-power { min-width: 98px; font-weight: 500; }
+.nc-view { flex: 1; min-height: 56px; position: relative; margin: 0 9px; border-radius: 5px; overflow: hidden; background: #0e252b; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); }
+.nc-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.nc-tag { position: absolute; left: 6px; top: 5px; background: #0e252bd9; color: #fff3d1; font-size: 11.5px; font-weight: 500; padding: 0 6px; border-radius: 3px; } .nc-tag.low { top: calc(50% + 6px); } .nc-view.small .nc-tag { display: none; }
+.nc-mark { position: absolute; right: 0; width: 0; height: 0; margin-top: -5px; border: 5px solid transparent; border-right: 8px solid #fff3d1; border-left: 0; }
+.nc-say { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 9px; align-items: center; justify-content: center; text-align: center; padding: 6px 20px; background: #0e252b; color: #f3ecd2; } .nc-say p { max-width: 44ch; } .nc-say .b.main { background: #f0c25a; color: #2a2416; }
+.nc-knobs { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 3px 12px; align-items: center; padding: 8px 9px 2px; } .nc-knobs label { display: grid; grid-template-columns: 58px minmax(0, 1fr) 38px; gap: 8px; align-items: center; } .nc-knobs input { width: 100%; margin: 0; } .nc-knobs output { text-align: right; }
+.nc-bar { height: 7px; border-radius: 4px; background: var(--well); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); } .nc-bar i { display: block; height: 100%; background: #42b86a; transform-origin: 0 0; } .nc-bar.hot i { background: #e0452f; }
+.nc-foot { display: flex; align-items: center; gap: 8px; padding: 4px 9px 8px; min-height: 34px; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { .nc-bar i { transition: transform .1s linear; } }
+:root[data-theme='night'] { .nc-view, .nc-say { background: #0c0000; } .nc-tag { background: #0c0000d9; color: #ff9a83; } .nc-say { color: #ff9a83; } .nc-say .b.main { background: #8e2414; color: #ffd9cf; } .nc-bar i { background: #c23a22; } .nc-mark { border-right-color: #ff9a83; } }

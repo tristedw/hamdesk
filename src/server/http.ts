@@ -6,7 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { Hub, type Api } from './hub.ts'
 import { portsClosed } from './link.ts'
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.wav': 'audio/wav', '.webm': 'audio/webm', '.ico': 'image/x-icon' }
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.wav': 'audio/wav', '.webm': 'audio/webm', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' }
 
 export interface Running { url: string; port: number; hub: Hub; close: () => Promise<void> }
 
@@ -26,13 +26,15 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
     if (same(u.searchParams.get('t'))) { u.searchParams.delete('t'); s.writeHead(302, { 'Set-Cookie': `hamdesk${port}=${token}; HttpOnly; SameSite=Strict; Path=/`, Location: u.pathname + (u.search || '') }).end(); return }
     if (!authed(q)) { s.writeHead(401, { 'Content-Type': 'text/plain' }).end('Open HamDesk from its own window.'); return }
     if (q.method !== 'GET') { s.writeHead(405).end(); return }
-    const file = (f: string, cache = false) => fs.readFile(f, (e, b) => { if (e) s.writeHead(404).end(); else s.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache ? 'max-age=31536000, immutable' : 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws:; worker-src 'self' blob:; frame-ancestors 'none'" }).end(b) })
+    const file = (f: string, cache = false) => fs.readFile(f, (e, b) => { if (e) s.writeHead(404).end(); else s.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache ? 'max-age=31536000, immutable' : 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws:; worker-src 'self' blob:; frame-ancestors 'none'" }).end(b) })
     let p: string
     try { p = decodeURIComponent(u.pathname) } catch { s.writeHead(400).end(); return }
     try {
       if (p === '/d/cty') { const f = path.join(o.dir, 'cty.dat'); return fs.existsSync(f) ? file(f) : file(path.join(o.data, 'bigcty.json')) }
       if (p === '/d/ctyadd') { s.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(hub.store.get('ctyAdd') ?? {})); return }
       if (p === '/d/scp') { s.writeHead(200, { 'Content-Type': 'text/plain' }).end(hub.scp.join('\n')); return }
+      const nf = p.match(/^\/d\/noise\/(app|own)\/(\w[\w.-]*)$/)
+      if (nf) return file(path.join(nf[1] === 'own' ? o.dir : o.data, 'noise', nf[2]))
       if (p.startsWith('/wav/')) return file(hub.safe('wav', p.slice(5)))
       if (p.startsWith('/rec/')) return file(hub.safe('rec', p.slice(5)))
     } catch { s.writeHead(400).end(); return }

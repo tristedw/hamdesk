@@ -6,6 +6,7 @@ import { rpc } from './rpc.ts'
 import { SCREENS, panels } from './layout.ts'
 import { whereAmI } from './say.ts'
 import { seek } from './seek.ts'
+import * as noise from './noise.ts'
 
 export interface Action { id: string; label: string; group: string; keys?: string[]; entry?: boolean; run: () => void; words?: string }
 const i = () => get().act, o = () => (two() ? 1 - get().act : get().act), nr = () => radioNr(i())
@@ -165,6 +166,8 @@ add('App', 'access', 'Accessibility settings', '', () => dlg('settings', 'access
 add('App', 'update', 'Check for a new version', '', () => { dlg('settings', 'updates'); rpc.checkUpdate().catch(fail) })
 add('App', 'cty', 'Update the country file', '', () => { toast('Getting the country file'); rpc.updateCty().then(v => toast(`Country file ${v} is in`)).catch(e => toast(`Could not get it: ${e.message}`, 'error')) })
 add('App', 'scp', 'Update the check partial calls', '', () => { toast('Getting the call list'); rpc.updateScp().then(() => toast('Call list updated')).catch(e => toast(`Could not get it: ${e.message}`, 'error')) })
+add('App', 'noise', 'Noise canceller: start or stop listening', '', () => noise.toggle(), { words: 'nr denoise audio' })
+add('App', 'noiseclean', 'Noise canceller: cleaned or original sound', 'Alt+N', () => noise.clean(), { words: 'nr denoise filter bypass' })
 add('App', 'pileup', 'Practice pileup on or off', '', () => pile.toggle())
 add('App', 'restart', 'Reconnect the radios', '', () => { rpc.restartRadios(); toast('Reconnecting') })
 add('App', 'folder', 'Open the HamDesk folder', '', () => { rpc.openFolder() })
@@ -182,7 +185,7 @@ async function record(n: number) {
 }
 
 export const actions = A
-export const PANELS: [string, string][] = [['entry', 'Entry'], ['entry2', 'Entry 2'], ['bandmap', 'Bandmap'], ['bandmap2', 'Bandmap 2'], ['log', 'Log'], ['control', 'Radio control'], ['check', 'Check'], ['needed', 'Needed now'], ['mults', 'Multipliers'], ['move', 'Move mults'], ['map', 'Map'], ['rate', 'Rate'], ['score', 'Score'], ['stats', 'Statistics'], ['dupes', 'Dupe sheet'], ['cluster', 'Cluster'], ['team', 'Team'], ['skeds', 'Skeds'], ['spectrum', 'Spectrum'], ['cwread', 'CW reader'], ['keyboard', 'Keyboard'], ['digi', 'Digital'], ['wsjt', 'WSJT-X'], ['rotor', 'Rotor']]
+export const PANELS: [string, string][] = [['entry', 'Entry'], ['entry2', 'Entry 2'], ['bandmap', 'Bandmap'], ['bandmap2', 'Bandmap 2'], ['log', 'Log'], ['control', 'Radio control'], ['check', 'Check'], ['needed', 'Needed now'], ['mults', 'Multipliers'], ['move', 'Move mults'], ['map', 'Map'], ['rate', 'Rate'], ['score', 'Score'], ['stats', 'Statistics'], ['dupes', 'Dupe sheet'], ['cluster', 'Cluster'], ['team', 'Team'], ['skeds', 'Skeds'], ['spectrum', 'Spectrum'], ['cwread', 'CW reader'], ['noise', 'Noise canceller'], ['keyboard', 'Keyboard'], ['digi', 'Digital'], ['wsjt', 'WSJT-X'], ['rotor', 'Rotor']]
 for (const [id, label] of PANELS) add('Panels', 'p:' + id, `Show ${label}`, id === 'log' ? 'Ctrl+L' : '', () => panels.open(id))
 for (const [n, l] of SCREENS) add('Screens', 'l:' + n, `Go to the ${l} screen`, '', () => panels.go(n), { words: 'layout ' + n })
 for (let k = 0; k < 9; k++) add('Screens', 'scr' + k, `Screen ${k + 1} in the side bar`, `Alt+${k + 1}`, () => { const n = get().set.look.screens[k]; if (n) panels.go(n) })

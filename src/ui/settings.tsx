@@ -11,6 +11,7 @@ import { cty } from './store.ts'
 import { devices } from './audio.ts'
 import { RotorList } from './rotorset.tsx'
 import { PttSet } from './pttset.tsx'
+import { NoiseSet } from './noiseset.tsx'
 import { UpdateFoot, Updates } from './update.tsx'
 import { Part, PartCtx } from './part.tsx'
 import { Ease, Look, Screens } from './lookset.tsx'
@@ -103,6 +104,7 @@ function Audio({ s, set }: { s: Settings; set: Set2 }) {
   return <><Part t="Voice messages"><div className="form"><Fld l={n > 1 ? 'Play to radio 1' : 'Play to the radio'}>{O(a.voiceOut[0], v => set(x => { x.audio.voiceOut[0] = v }), d.out)}</Fld>{n > 1 && <Fld l="Play to radio 2">{O(a.voiceOut[1], v => set(x => { x.audio.voiceOut[1] = v }), d.out)}</Fld>}<Fld l="Record from">{O(a.recIn, v => set(x => { x.audio.recIn = v }), d.in)}</Fld><Fld l="Level"><input type="range" min={0.05} max={1} step={0.05} value={a.level} onChange={e => { const v = +e.target.value; set(x => { x.audio.level = v }) }} /></Fld></div>{n > 1 && <Chk l="One sound card: radio 1 on the left, radio 2 on the right" v={a.pan} set={v => set(x => { x.audio.pan = v })} />}<Chk l="Record every contact" v={a.recordQsos} set={v => set(x => { x.audio.recordQsos = v })} /></Part>
     <Part t="Digital modes"><div className="form"><Fld l="Receive from">{O(a.digiIn[0], v => set(x => { x.audio.digiIn[0] = v }), d.in)}</Fld><Fld l="Send to">{O(a.digiOut[0], v => set(x => { x.audio.digiOut[0] = v }), d.out)}</Fld>{n > 1 && <><Fld l="Receive from, radio 2">{O(a.digiIn[1], v => set(x => { x.audio.digiIn[1] = v }), d.in)}</Fld><Fld l="Send to, radio 2">{O(a.digiOut[1], v => set(x => { x.audio.digiOut[1] = v }), d.out)}</Fld></>}</div></Part>
     <Part t="CW reader"><div className="form"><Fld l="Listen to">{O(a.cwIn === 'off' ? '' : a.cwIn, v => set(x => { x.audio.cwIn = v }), d.in)}</Fld><Fld l="Channel"><Sel v={a.cwChannel} o={[['mono', 'Both'], ['left', 'Left'], ['right', 'Right']]} set={v => set(x => { x.audio.cwChannel = v as never })} /></Fld></div></Part>
+    <Part t="Noise cancelling"><NoiseSet s={s} set={set} /></Part>
     <Part t="Headphone alerts"><p className="dim">Sent in CW to your headphones only.</p><div className="form"><Fld l="Play to">{O(a.monitorOut, v => set(x => { x.audio.monitorOut = v }), d.out)}</Fld></div>{ann.map(([k, l]) => <div key={k} className="row"><span style={{ width: 210 }}><Chk l={l} v={a.announce[k].on} set={v => set(x => { x.audio.announce[k].on = v })} /></span><Txt v={a.announce[k].text} w={110} set={v => set(x => { x.audio.announce[k].text = v })} /></div>)}</Part>
     <Part t="Computer voice"><p className="dim">HamDesk can speak calls and {'{TTS}'} messages with Piper, a free voice program that runs offline.</p><div className="form"><Fld l="Piper program" w2><Txt v={a.piper} ph="Path to piper" set={v => set(x => { x.audio.piper = v })} /></Fld><Fld l="Voice file" w2><Txt v={a.piperModel} ph="Path to a .onnx voice" set={v => set(x => { x.audio.piperModel = v })} /></Fld></div></Part></>
 }
