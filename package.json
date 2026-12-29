@@ -1,7 +1,7 @@
 {
   "name": "hamdesk",
   "productName": "Hamdesk",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "Contest logger for Windows, Mac and Linux",
   "repository": "github:tristedw/hamdesk",
   "type": "module",
