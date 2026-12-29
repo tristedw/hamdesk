@@ -64,7 +64,7 @@ async function start() {
   let b: Partial<Electron.Rectangle> & { max?: boolean } = {}
   try { b = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* first run */ }
   const seen = b.x !== undefined && screen.getAllDisplays().some(d => b.x! >= d.bounds.x - 50 && b.x! < d.bounds.x + d.bounds.width - 100 && b.y! >= d.bounds.y - 50 && b.y! < d.bounds.y + d.bounds.height - 100)
-  win = new BrowserWindow({ width: b.width ?? 1440, height: b.height ?? 900, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 720, minHeight: 480, title: 'HamDesk by VE7TXK', backgroundColor: '#17282c', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
+  win = new BrowserWindow({ width: b.width ?? 1440, height: b.height ?? 900, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 720, minHeight: 480, title: 'HamDesk by VE7TXK', ...(process.platform === 'linux' ? { icon: path.join(__dirname, 'icon.png') } : {}), backgroundColor: '#17282c', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
   if (b.max) win.maximize()
   win.on('close', () => { if (win) fs.writeFileSync(f, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) })
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] }]) : null)
