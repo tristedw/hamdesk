@@ -54,7 +54,11 @@ export class Seek {
           if (this.dead) break
         }
         // someone turned the knob, let them have it
-        if (++n % 8 === 0) { const now = await rig.where(); if (now !== null && rig.s.vfo === v && Math.abs(now - this.at) > Math.max(20, step / 2)) { this.at = 0; this.stop('Stopped, the dial was moved'); break } }
+        if (++n % 8 === 0) {
+          const off = async () => { const now = await rig.where(); return now !== null && rig.s.vfo === v && Math.abs(now - this.at) > Math.max(20, step / 2) }
+          // some radios answer with the old frequency for a moment, so ask twice
+          if (await off() && (await nap(150), await off())) { this.at = 0; this.stop('Stopped, the dial was moved'); break }
+        }
         if (!o.sweep) {
           const lim = noise(seen) + o.over
           if (db < lim || Math.abs(f - left) > bw * 1.2) armed = true
