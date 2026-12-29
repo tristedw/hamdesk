@@ -224,6 +224,13 @@ describe('paddle keyer on USB', () => {
 })
 
 describe('the tunnel', () => {
+  it('brings our window back once linked, only if it was in front', async () => {
+    const st = await station(), x = await start(s => { s.far.auto = false }); let front = false, up = 0
+    x.h.shell = { front: () => front, raise: () => { up++ } }
+    const real = x.h.openTunnel.bind(x.h), go = () => { const p = process.env.PATH; process.env.PATH = '/none'; try { real() } finally { process.env.PATH = p } }
+    const join = async () => { x.set(s => { s.far.port = 1; s.far.key = st.key; s.far.rustdesk = '123456789'; useFar(s) }); go(); x.h.far!['o'].port = st.p; await wait(() => x.h.far?.up); x.set(dropFar) }
+    await join(); expect(up).toBe(0); front = true; await join(); expect(up).toBe(1)
+  }, 15000)
   it('is opened again when it drops, but not over and over', async () => {
     const st = await station(), w = await pipe(st.p), m = await home(w.p, st.key); let n = 0
     m.h.openTunnel = () => { n++ }; m.set(s => { s.far.rustdesk = '123456789' })

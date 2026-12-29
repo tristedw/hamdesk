@@ -104,6 +104,9 @@ export class Hub {
   readonly me: string
   /** set by the desktop shell, not there without a window */
   updater?: Updater
+  /** the desktop window, also set by the shell */
+  shell?: { front: () => boolean; raise: () => void }
+  private wasFront = 0
 
   emit: Emit
   constructor(public dir: string, private data: string, public version: string, tell: Emit) {
@@ -487,12 +490,13 @@ export class Hub {
     if (!c.on || !c.key) { this.emit('far', { s: 'off' }); return }
     const f = this.far = new Far({ host: c.host || '127.0.0.1', port: c.port, key: c.key, name: this.name, version: this.version })
     let was: FarState['s'] = 'wait', tries = 0, next = 0
+    this.wasFront = 0
     f.on('state', s => {
       this.emit('far', s); this.boxAim()
       if (was === 'on' && s.s !== 'on') for (const nr of [1, 2]) this.farNo(nr, '')
       was = s.s
       // a tunnel that drops is opened again, less often each time and not forever
-      if (s.s === 'on') { tries = 0; next = Date.now() + 8000 }
+      if (s.s === 'on') { if (Date.now() - this.wasFront < 60000) this.shell?.raise(); this.wasFront = 0; tries = 0; next = Date.now() + 8000 }
       else if (s.shut && this.set.far.auto && this.set.far.rustdesk && Date.now() >= next && tries < TUNNEL.length) { next = Date.now() + TUNNEL[tries++]; try { this.openTunnel() } catch (e) { tries = TUNNEL.length; this.alert('warn', (e as Error).message) } }
     })
     f.on('snap', x => { const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s) })
@@ -507,6 +511,8 @@ export class Hub {
   openTunnel() {
     const id = this.set.far.rustdesk.replace(/\s/g, '')
     if (!/^[\w.@-]{3,60}$/.test(id)) throw new Error('Fill in the RustDesk ID of the station first')
+    // RustDesk puts itself in front. Once linked we come back, but only if you were here
+    if (this.shell?.front() ?? true) this.wasFront = Date.now()
     const url = `rustdesk://port-forward/${id}`, [c, a] = process.platform === 'darwin' ? ['open', ['-g', url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
     spawn(c, a, { stdio: 'ignore', detached: true }).on('error', () => this.alert('warn', 'RustDesk did not open. Open its tunnel by hand.')).unref()
   }
