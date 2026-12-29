@@ -1,10 +1,12 @@
 Noise cancelling models in HamDesk, by VE7TXK.
 
 Trained on
-  Radio noise cut from "A Database for Research on Detection and Enhancement of Speech
-  Transmitted over HF links", Heitkaemper, Schmalenstroeer, Ullmann, Ion, Haeb-Umbach
+  Radio noise and voice recordings from "A Database for Research on Detection and
+  Enhancement of Speech Transmitted over HF links", Heitkaemper, Schmalenstroeer, Ullmann, Ion, Haeb-Umbach
   (Paderborn University, Plath GmbH), https://doi.org/10.5281/zenodo.4247491, CC BY 4.0.
-  Changed: cut to the stretches without speech, level adjusted, filtered, mixed.
+  Changed: for the voice filter the speech was cut out and only the noise used. The
+  detector, which tells voice from noise, also used the voice recordings. Level adjusted,
+  filtered, mixed.
 
   Clean speech from the LibriSpeech ASR corpus, Panayotov, Chen, Povey, Khudanpur, 2015,
   https://www.openslr.org/12, CC BY 4.0. Changed: resampled to 8 kHz, filtered, mixed.
