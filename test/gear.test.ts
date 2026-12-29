@@ -9,6 +9,7 @@ import { baudot } from '../src/core/modem.ts'
 import { Fsk } from '../src/server/fsk.ts'
 import { fskCfg, keyerCfg, rigCfg } from '../src/core/settings.ts'
 import { Otrsp } from '../src/server/aux.ts'
+import { Link } from '../src/server/link.ts'
 import { LineKeyer, WinKeyer } from '../src/server/keyer.ts'
 import { makeRig } from '../src/server/rigs.ts'
 import { FakeOtrsp, FakeWinKeyer } from './fake/gear.ts'
@@ -95,6 +96,17 @@ describe.skipIf(!canWire)('gear over a serial port', () => {
     r.close(); p.kill()
   }, 30000)
 
+  it('moving one line leaves the other alone', async () => {
+    const w = await wire(() => []), c = keyerCfg(1), l = new Link({ serial: { ...c.port, path: w.path, dtr: 'off', rts: 'off' } }), seen: object[] = []
+    await until(() => l.up)
+    const sp = (l as unknown as { sp: { set: (o: object, f: () => void) => void } }).sp
+    sp.set = (o, f) => { seen.push({ ...o }); setTimeout(f, 5) }
+    l.line('DTR', true); await new Promise(r => setTimeout(r, 20))
+    l.line('DTR', false); l.line('RTS', false); await new Promise(r => setTimeout(r, 30))
+    expect(seen[0]).toEqual({ dtr: true, rts: false }); expect(seen.at(-1)).toEqual({ dtr: false, rts: false })
+    l.close(); await w.close()
+  })
+
   it('line keying keeps time while the main thread is busy', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'hd-')), lib = join(dir, 'lib.cjs'), out = join(dir, 'out.txt')
     writeFileSync(lib, `const fs = require('fs'); exports.asyncSet = async (fd, o) => { fs.appendFileSync(${JSON.stringify(out)}, JSON.stringify(o) + '\\n') }`)
@@ -106,13 +118,16 @@ describe.skipIf(!canWire)('gear over a serial port', () => {
     for (let i = 0; i < 12; i++) { const t = Date.now(); while (Date.now() - t < 60); await new Promise(r => setTimeout(r, 5)) }
     expect(await p).toBe(true)
     const steps = readFileSync(out, 'utf8').trim().split('\n').map(x => JSON.parse(x) as { dtr?: boolean; rts?: boolean })
-    expect(steps[0]).toEqual({ rts: true }); expect(steps.at(-1)).toEqual({ rts: false })
+    expect(steps[0]).toEqual({ dtr: false, rts: true }); expect(steps.at(-1)).toEqual({ dtr: false, rts: false })
+    // the driver sets both lines on every call, so ptt has to be in all of them
+    expect(steps.slice(0, -1).every(x => x.rts === true && x.dtr !== undefined)).toBe(true)
     expect(steps.filter(x => x.dtr === true).length).toBe(14)
     // first dit, first dah of P at 30 wpm: 40 ms and 120 ms
     const at = k.seen
     expect(Math.abs(at[2] - at[1] - 40)).toBeLessThan(2); expect(Math.abs(at[4] - at[3] - 120)).toBeLessThan(2)
     const worst = Math.max(...at.slice(1, -1).map((x, i, a) => i ? Math.abs(((x - a[0]) / 40) - Math.round((x - a[0]) / 40)) * 40 : 0)); expect(worst).toBeLessThan(3)
     const q = k.send('CQ CQ CQ CQ'); await new Promise(r => setTimeout(r, 200)); k.stop(); expect(await q).toBe(false)
+    expect(JSON.parse(readFileSync(out, 'utf8').trim().split('\n').at(-1)!)).toEqual({ dtr: false, rts: false })
     k.close(); await new Promise(r => setTimeout(r, 80)); await w.close()
   }, 20000)
 })

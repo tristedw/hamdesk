@@ -1,7 +1,9 @@
 /* Small Windows helper. It runs MMTTY or 2Tone and passes text both ways,
-   and it sets pins on a printer port through inpoutx64.dll.
+   it sets pins on a printer port through inpoutx64.dll, and it moves DTR and
+   RTS on a serial port the app has open, for CW and FSK.
 
    hdwin mmtty <program> [more options]   hdwin lpt <hex address> [folder with inpoutx64.dll]
+   hdwin line <process id of the app>
 
    in, one per line                     out
    T text   send, then back to receive  C code    character heard or sent
@@ -96,7 +98,9 @@ static volatile LONG head, tail;
 static CRITICAL_SECTION cs;
 static long long zero, freq;
 static Out o32; static int base;
+static void (*set)(int);
 static long long us(void) { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart * 1000000 / freq; }
+static void pins(int v) { o32((short)(base + 2), (short)v); }
 static DWORD WINAPI player(LPVOID x) {
   (void)x; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
   for (;;) {
@@ -105,24 +109,28 @@ static DWORD WINAPI player(LPVOID x) {
     while (head != tail) {
       left = zero + plan[tail].at - us();
       if (left > 0) break;
-      o32((short)(base + 2), (short)plan[tail].v); tail = (tail + 1) % MAXQ; left = 5000;
+      if (plan[tail].v < 0) out("D", -plan[tail].v); else set(plan[tail].v);
+      tail = (tail + 1) % MAXQ; left = 5000;
     }
     LeaveCriticalSection(&cs);
     if (left > 2500) Sleep(1); else if (left > 200) Sleep(0);
   }
   return 0;
 }
+static void clock_on(void) {
+  LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; InitializeCriticalSection(&cs); timeBeginPeriod(1);
+  SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+  CreateThread(0, 0, player, 0, 0, 0);
+}
 static int lpt(const char *addr, const char *dir) {
-  char p[1024], b[256]; HMODULE d = 0; In i; Open ok; LARGE_INTEGER f;
+  char p[1024], b[256]; HMODULE d = 0; In i; Open ok;
   base = (int)strtol(addr, 0, 16);
   if (dir && *dir) { snprintf(p, sizeof p, "%s\\inpoutx64.dll", dir); d = LoadLibraryA(p); }
   if (!d) d = LoadLibraryA("inpoutx64.dll");
   if (!d) { printf("E inpoutx64.dll was not found\n"); return 1; }
   o32 = (Out)(void *)GetProcAddress(d, "Out32"); i = (In)(void *)GetProcAddress(d, "Inp32"); ok = (Open)(void *)GetProcAddress(d, "IsInpOutDriverOpen");
   if (!o32 || !i || (ok && !ok())) { printf("E the port driver did not start, run Hamdesk once as administrator\n"); return 1; }
-  QueryPerformanceFrequency(&f); freq = f.QuadPart; InitializeCriticalSection(&cs); timeBeginPeriod(1);
-  SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
-  CreateThread(0, 0, player, 0, 0, 0);
+  set = pins; clock_on();
   out("H", 1);
   while (fgets(b, sizeof b, stdin)) {
     int v = 0; long long at = 0;
@@ -139,8 +147,45 @@ static int lpt(const char *addr, const char *dir) {
   return 0;
 }
 
+/* ---- DTR and RTS, v is 1 for DTR plus 2 for RTS
+   o h v    borrow the port the app has open as h, v is how the pins stand
+   z        start the clock       w us v   pins at that time, a v below 0 answers D -v
+   x v      forget what is waiting, pins now
+   u        give the port back    Q        quit
+   When the app goes away the key and the ptt go up. */
+static HANDLE com; static int cur, rest;
+static void lines(int v) {
+  if (com && (v ^ cur) & 2) EscapeCommFunction(com, v & 2 ? SETRTS : CLRRTS);
+  if (com && (v ^ cur) & 1) EscapeCommFunction(com, v & 1 ? SETDTR : CLRDTR);
+  cur = v;
+}
+static int line(const char *pid) {
+  char b[256]; HANDLE app = OpenProcess(PROCESS_DUP_HANDLE, FALSE, (DWORD)atol(pid));
+  if (!app) { printf("E could not reach the app\n"); return 1; }
+  set = lines; clock_on();
+  out("H", 1);
+  while (fgets(b, sizeof b, stdin)) {
+    int v = 0; long long at = 0;
+    if (b[0] == 'Q') break;
+    EnterCriticalSection(&cs);
+    if (b[0] == 'z') zero = us();
+    else if (b[0] == 'o' && sscanf(b + 1, "%lld %d", &at, &v) == 2) {
+      if (com) CloseHandle(com);
+      com = 0; tail = head; cur = rest = v;
+      if (!DuplicateHandle(app, (HANDLE)(LONG_PTR)at, GetCurrentProcess(), &com, 0, FALSE, DUPLICATE_SAME_ACCESS)) { com = 0; out("E", GetLastError()); }
+    }
+    else if (b[0] == 'x' && sscanf(b + 1, "%d", &v) == 1) { tail = head; lines(v); }
+    else if (b[0] == 'u') { tail = head; lines(rest); if (com) CloseHandle(com); com = 0; }
+    else if (b[0] == 'w' && sscanf(b + 1, "%lld %d", &at, &v) == 2 && (head + 1) % MAXQ != tail) { plan[head].at = at; plan[head].v = v; head = (head + 1) % MAXQ; }
+    LeaveCriticalSection(&cs);
+  }
+  EnterCriticalSection(&cs); tail = head; lines(rest); if (com) CloseHandle(com);
+  return 0;
+}
+
 int main(int n, char **v) {
   if (n > 2 && !strcmp(v[1], "mmtty")) return mmtty(v[2], n > 3 ? v[3] : "");
   if (n > 2 && !strcmp(v[1], "lpt")) return lpt(v[2], n > 3 ? v[3] : "");
+  if (n > 2 && !strcmp(v[1], "line")) return line(v[2]);
   return 2;
 }

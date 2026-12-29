@@ -33,8 +33,10 @@ export abstract class Rig extends EventEmitter<{ state: [RadioState]; scope: [Sc
   private ctlTurn = 0
   private ctlTold = 0
   /** Someone is looking at the panel. Ask for all of it for a while. */
-  watch() { const was = this.watched; this.ctlUntil = Date.now() + 9000; if (!was) this.emit('panel') }
-  get watched() { return Date.now() < this.ctlUntil }
+  watch() { const was = Date.now() < this.ctlUntil; this.ctlUntil = Date.now() + 9000; if (!was) this.emit('panel') }
+  get watched() { return !this.still && Date.now() < this.ctlUntil }
+  /** Seek and sweep need the radio to themselves, so the panel waits. */
+  still = false
   /** Buttons are always there. The rest is hidden when the radio says no. */
   spec(): Ctl[] { return this.drv.filter(d => d.k === 'do' || d.id in this.vals || (this.ctlNo.get(d.id) ?? 0) < 2).map(({ ask: _a, d: _d, enc: _e, dec: _c, send: _s, ...c }) => c) }
   protected nextCtl(): Drv | undefined {

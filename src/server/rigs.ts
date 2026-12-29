@@ -320,8 +320,11 @@ export class YaesuRig extends AsciiRig {
   private text: string[] = []
   private cwT?: NodeJS.Timeout
   private wpm = 28
-  protected onOpen() { this.q.clear(); this.every(this.cfg.poll, () => { if (!this.q.idle) return; const i = this.n++ % 7; this.ask(i === 1 ? 'FB;' : i === 2 ? 'MD0;' : i === 3 ? (this.st ? 'ST;' : 'FT;') : i === 4 ? 'TX;' : i === 5 ? 'VS;' : i === 6 ? 'IF;' : 'FA;'); this.extra() }) }
+  protected onOpen() { this.q.clear(); this.every(this.cfg.poll, () => { if (!this.q.idle) return
+    if (this.still) { if (Date.now() - this.txAt > 400) { this.txAt = Date.now(); this.ask('TX;') } return }
+    const i = this.n++ % 7; this.ask(i === 1 ? 'FB;' : i === 2 ? 'MD0;' : i === 3 ? (this.st ? 'ST;' : 'FT;') : i === 4 ? 'TX;' : i === 5 ? 'VS;' : i === 6 ? 'IF;' : 'FA;'); this.extra() }) }
   private ft = false
+  private txAt = 0
   protected msg(m: string) {
     if (/^F[AB]\d{8,9}$/.test(m)) { this.dig = m.length - 2; if (Date.now() >= this.hold) this.note(m[1] as 'A' | 'B', +m.slice(2)) }
     else if (/^MD0./.test(m)) { const o = this.s.mode; this.s.mode = YM[m[3]] ?? o; if (o !== this.s.mode) this.retryCtl() }
@@ -451,7 +454,7 @@ export class FlexRig extends Rig {
   private slices = new Map<number, Record<string, string>>()
   constructor(nr: number, c: RigCfg) { super(nr, c); this.attach(new Link({ tcp: { host: c.host, port: c.tcpPort || 4992 } })) }
   private cmd(s: string) { this.link?.write(`C${++this.c}|${s}\n`) }
-  protected onOpen() { this.cmd('client program Hamdesk'); this.cmd('sub slice all'); this.cmd('sub tx all'); this.every(5000, () => this.cmd('ping')) }
+  protected onOpen() { this.cmd('client program HamDesk'); this.cmd('sub slice all'); this.cmd('sub tx all'); this.every(5000, () => this.cmd('ping')) }
   private pick() { const a = [...this.slices.entries()].filter(([, s]) => s.in_use !== '0').sort((x, y) => x[0] - y[0]); return a[this.nr - 1] ? [a[this.nr - 1], a[this.nr]] as const : [a[0], a[1]] as const }
   protected patience = 13000
   protected onData(d: Buffer) {

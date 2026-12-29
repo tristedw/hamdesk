@@ -1,10 +1,12 @@
 import dgram from 'node:dgram'
 import { createRequire } from 'node:module'
 import { performance } from 'node:perf_hooks'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import type { KeyerCfg } from '../core/settings.ts'
 import type { Rig } from './rigs.ts'
-import { Link } from './link.ts'
+import { helper } from './helper.ts'
+import { Link, holdExit } from './link.ts'
 
 import { MORSE, units, cwMs } from '../core/morse.ts'
 export { MORSE, units, cwMs }
@@ -165,23 +167,59 @@ const KEY_THREAD = `
 const { parentPort, workerData } = require('node:worker_threads'), { performance } = require('node:perf_hooks')
 const set = require(workerData).asyncSet
 parentPort.on('message', async m => {
+  if (m === 'bye') return parentPort.close()
   const flag = new Int32Array(m.flag), t0 = performance.now(), seen = []
-  let ok = true
+  let ok = true, now = m.now, last
   for (const [at, o] of m.list) {
     const left = t0 + at - performance.now()
     if (left > 2) Atomics.wait(flag, 0, 0, left - 1.5)
     if (Atomics.load(flag, 0)) { ok = false; break }
     while (performance.now() - t0 < at);
     seen.push(performance.now() - t0)
-    set(m.fd, o).catch(() => {})
+    now = { ...now, ...o }
+    last = set(m.fd, now).catch(() => {})
   }
-  if (!ok) await set(m.fd, m.off).catch(() => {})
+  await last
+  if (!ok) await set(m.fd, { ...now, ...m.off }).catch(() => {})
   parentPort.postMessage({ id: m.id, ok, seen })
 })`
+/** On Windows a small program of its own moves the lines, borrowing the open port for one message at a time.
+ *  It only runs while there is something to send. Having it up when the app starts keeps the window from drawing. */
+class Pins {
+  private p?: ChildProcessWithoutNullStreams
+  private done?: (b: boolean) => void
+  private idle?: NodeJS.Timeout
+  private nr = 0
+  private start() {
+    clearTimeout(this.idle)
+    if (this.p) return
+    const p = this.p = spawn(helper(), ['line', String(process.pid)], { windowsHide: true })
+    const gone = () => { if (this.p !== p) return; this.p = undefined; this.end(false) }
+    p.stdin.on('error', () => {}); p.on('error', gone); p.on('exit', gone)
+    p.stdout.on('data', d => { for (const l of String(d).split(/\r?\n/)) if (l === `D ${this.nr}`) this.end(true); else if (l[0] === 'E') this.end(false) })
+  }
+  private end(b: boolean) { const f = this.done; this.done = undefined; f?.(b); clearTimeout(this.idle); this.idle = setTimeout(() => { this.close() }, 15000); this.idle.unref() }
+  private put(s: string) { this.p?.stdin.write(s + '\n') }
+  play(fd: number, list: [number, Lines][], end: number, now: Lines) {
+    const n = (o: Lines) => (o.dtr ? 1 : 0) + (o.rts ? 2 : 0), o = [`o ${fd} ${n(now)}`, 'z']
+    for (const [at, l] of list) { now = { ...now, ...l }; o.push(`w ${Math.round(at * 1000)} ${n(now)}`) }
+    o.push(`w ${Math.round(Math.max(end, list.at(-1)?.[0] ?? 0) * 1000)} ${-++this.nr}`)
+    this.start()
+    return new Promise<boolean>(f => { this.done = f; this.put(o.join('\n')) }).then(b => { if (b) this.put('u'); return b })
+  }
+  halt(o: Lines) { if (!this.done) return; this.put(`x ${(o.dtr ? 1 : 0) + (o.rts ? 2 : 0)}\nu`); this.end(false) }
+  close() {
+    const p = this.p; clearTimeout(this.idle); this.p = undefined
+    if (!p) return Promise.resolve()
+    p.stdin.end('Q\n')
+    return new Promise<void>(f => { const t = setTimeout(() => p.kill(), 500); p.on('exit', () => { clearTimeout(t); f() }) })
+  }
+}
 export type Lines = { dtr?: boolean; rts?: boolean }
 export class LineKeyer extends Keyer {
   private l?: Link
   private w?: Worker
+  private pins?: Pins
   private id = 0
   private flag = new Int32Array(new SharedArrayBuffer(4))
   private wait = new Map<number, (b: boolean) => void>()
@@ -191,6 +229,7 @@ export class LineKeyer extends Keyer {
   constructor(c: KeyerCfg, private rig: () => Rig | null, lib?: string) {
     super(c)
     if (c.port.path && c.port.path !== rig()?.cfg.port.path) this.l = new Link({ serial: { ...c.port, dtr: 'off', rts: 'off' } })
+    if (!lib && process.platform === 'win32') { this.pins = new Pins(); return }
     try {
       const at = lib ?? createRequire(typeof __filename === 'string' ? __filename : import.meta.url).resolve('@serialport/bindings-cpp/dist/load-bindings.js')
       this.w = new Worker(KEY_THREAD, { eval: true, workerData: at })
@@ -211,9 +250,17 @@ export class LineKeyer extends Keyer {
     const l = this.link
     if (me !== this.id || !l?.up) return false
     const fd = l.fd
+    if (this.pins && fd !== null) {
+      const ok = await this.pins.play(fd, list, end, l.now)
+      if (ok) l.now = list.reduce((s, x) => ({ ...s, ...x[1] }), l.now)
+      else l.lines(this.off)
+      return ok && me === this.id
+    }
     if (this.w && fd !== null) {
       const id = me * 1e6 + this.wait.size + Date.now() % 1e6
-      const ok = await new Promise<boolean>(f => { this.wait.set(id, f); this.w!.postMessage({ id, fd, list, off: this.off, flag: this.flag.buffer }) })
+      const ok = await new Promise<boolean>(f => { this.wait.set(id, f); this.w!.postMessage({ id, fd, list, now: l.now, off: this.off, flag: this.flag.buffer }) })
+      if (ok) l.now = list.reduce((s, x) => ({ ...s, ...x[1] }), l.now)
+      else if (!this.w) l.lines(this.off)
       return ok && me === this.id
     }
     const t0 = performance.now()
@@ -222,16 +269,22 @@ export class LineKeyer extends Keyer {
       if (d > 3) await new Promise(r => setTimeout(r, d - 2))
       if (me !== this.id) return false
       while (performance.now() - t0 < at);
-      if (o.dtr !== undefined) l.line('DTR', o.dtr); if (o.rts !== undefined) l.line('RTS', o.rts)
+      l.lines(o)
     }
     const d = t0 + end - performance.now()
     if (d > 0) await new Promise(r => setTimeout(r, d))
     return me === this.id
   }
-  private put(o: Lines) { if (o.dtr !== undefined) this.link?.line('DTR', o.dtr); if (o.rts !== undefined) this.link?.line('RTS', o.rts) }
-  stop() { this.id++; Atomics.store(this.flag, 0, 1); Atomics.notify(this.flag, 0); this.flag = new Int32Array(new SharedArrayBuffer(4)); this.put(this.off); this.tail = Promise.resolve(true) }
-  tune(on: boolean) { if (this.cfg.pttLine !== 'none') this.put(this.one(this.cfg.pttLine, on)); this.put(this.one(this.cfg.line, on)) }
-  close() { this.stop(); setTimeout(() => { this.w?.terminate(); this.l?.close() }, 50) }
+  private put(o: Lines) { this.link?.lines(o) }
+  stop() { this.id++; this.pins?.halt({ ...this.link?.now, ...this.off }); Atomics.store(this.flag, 0, 1); Atomics.notify(this.flag, 0); this.flag = new Int32Array(new SharedArrayBuffer(4)); this.put(this.off); this.tail = Promise.resolve(true) }
+  tune(on: boolean) { this.put(on ? { ...this.off, ...(this.cfg.pttLine !== 'none' ? this.one(this.cfg.pttLine, true) : {}), ...this.one(this.cfg.line, true) } : this.off) }
+  close() {
+    this.stop()
+    // the thread has to finish its last call by itself, ending it halfway crashes
+    const w = this.w, gone = w ? new Promise<void>(f => { w.on('exit', () => f()); w.postMessage('bye'); setTimeout(f, 1000) }) : Promise.resolve()
+    this.w = undefined
+    holdExit(Promise.all([gone, this.pins?.close(), new Promise(f => setTimeout(f, 50))]).then(() => { this.l?.close() }))
+  }
 }
 
 export function makeKeyer(c: KeyerCfg, rig: () => Rig | null): Keyer | null {
