@@ -24,7 +24,7 @@ const open: (() => unknown)[] = []
 afterEach(async () => { for (const f of open.splice(0).reverse()) await f() })
 const nap = (ms: number) => new Promise(r => setTimeout(r, ms))
 const wait = async (f: () => unknown, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return; await nap(10) } throw new Error('timed out waiting for ' + f) }
-let port = 25000 + Math.floor(Math.random() * 20000)
+let port = 20000 + Math.floor(Math.random() * 12000)
 const start = async (o: (s: Settings) => void = () => {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), r = await serve({ dir, ui: 'src/ui', data: 'data', version: '0.0.1' })
   open.push(async () => { await r.close(); fs.rmSync(dir, { recursive: true, force: true }) })

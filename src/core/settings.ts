@@ -108,6 +108,8 @@ export interface Settings {
   skimmerPort: number
   udp: UdpTarget
   udpIn: boolean
+  /** names for typed calls, from the callbooks */
+  lookup: { on: boolean }
   /** all: also pass on what other HamDesk computers log */
   bridge: { on: boolean; port: number; send: string; all: boolean }
   score: { on: boolean; urls: string; user: string; pass: string; minutes: number }
@@ -168,7 +170,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
     clusterButtons: [{ label: 'Last 30', text: 'SH/DX 30' }, { label: 'WWV', text: 'SH/WWV' }, { label: 'Users', text: 'SH/U' }, { label: 'Sun', text: 'SH/SUN' }, { label: 'Bye', text: 'BYE' }],
     bandmapButtons: [{ label: 'CQ', text: '{F1}' }, { label: 'My call', text: '{F4}' }, { label: 'Again', text: '{F8}' }, { label: 'Clear RIT', text: '{CLEARRIT}' }],
     skimmerPort: 0,
-    udp: { on: false, radio: '127.0.0.1:12060', contact: '127.0.0.1:12060', score: '', spots: '', lookup: '', app: '127.0.0.1:12060' }, udpIn: true, bridge: { on: false, port: 12060, send: '', all: false },
+    udp: { on: false, radio: '127.0.0.1:12060', contact: '127.0.0.1:12060', score: '', spots: '', lookup: '', app: '127.0.0.1:12060' }, udpIn: true, lookup: { on: true }, bridge: { on: false, port: 12060, send: '', all: false },
     score: { on: false, urls: 'https://contestonlinescore.com/post/', user: '', pass: '', minutes: 2 },
     net: { on: false, name: '', key: '', port: 12070, peers: '', block: 'none', role: 'run', shareSpots: true },
     rotors: [], rotorShare: { on: false, port: 12040, send: '127.0.0.1:13010' }, aim: { presets: [], beam: 60 }, antennas: [], autoAntenna: false,

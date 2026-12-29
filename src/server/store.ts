@@ -1,4 +1,5 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import type { Card } from '../core/callbook.ts'
 import type { CallHist, LogInfo, Qso, Qtc, Sked } from '../core/types.ts'
 
 /** One sqlite file holds everything. Rows keep their json next to the columns we search on. */
@@ -15,6 +16,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS qtcs(id TEXT PRIMARY KEY, log TEXT, v TEXT);
       CREATE TABLE IF NOT EXISTS skeds(id TEXT PRIMARY KEY, log TEXT, v TEXT);
       CREATE TABLE IF NOT EXISTS hist(src TEXT, call TEXT, v TEXT, PRIMARY KEY(src, call));
+      CREATE TABLE IF NOT EXISTS book(call TEXT PRIMARY KEY, at INTEGER, v TEXT);
       CREATE TABLE IF NOT EXISTS udc(id TEXT PRIMARY KEY, txt TEXT, secs TEXT);
       CREATE TABLE IF NOT EXISTS journal(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, kind TEXT, v TEXT);`)
   }
@@ -53,6 +55,12 @@ export class Store {
     this.tx(() => { if (replace) this.q('DELETE FROM hist WHERE src=?').run(src); const s = this.q('INSERT OR REPLACE INTO hist VALUES(?,?,?)'); for (const r of rows) s.run(src, r.call, JSON.stringify(r)) })
   }
   dropHist(src: string) { this.q('DELETE FROM hist WHERE src=?').run(src) }
+  /** what the callbooks said */
+  book = {
+    get: (call: string) => { const r = this.q('SELECT at, v FROM book WHERE call=?').get(call) as { at: number; v: string } | undefined; return r && { at: r.at, c: JSON.parse(r.v) as Card } },
+    put: (at: number, c: Card) => { this.q('INSERT OR REPLACE INTO book VALUES(?,?,?)').run(c.call, at, JSON.stringify(c)) },
+    clear: () => { this.q('DELETE FROM book').run() },
+  }
   udcs() { return this.q('SELECT id, txt, secs FROM udc').all() as { id: string; txt: string; secs: string }[] }
   putUdc(id: string, txt: string, secs: string[]) { this.q('INSERT OR REPLACE INTO udc VALUES(?,?,?)').run(id, txt, JSON.stringify(secs)) }
   dropUdc(id: string) { this.q('DELETE FROM udc WHERE id=?').run(id) }

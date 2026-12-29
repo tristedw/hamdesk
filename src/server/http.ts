@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
+import type { Seal } from './callbook.ts'
 import { Hub, type Api } from './hub.ts'
 import { portsClosed } from './link.ts'
 import { noiseSocket } from './noise.ts'
@@ -12,10 +13,10 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 export interface Running { url: string; port: number; hub: Hub; close: () => Promise<void> }
 
 /** Serves the window and its socket. Only this computer can reach it, and only with the token. */
-export function serve(o: { dir: string; ui: string; data: string; version: string; port?: number; /** take another port when that one is in use */ any?: boolean; token?: string }): Promise<Running> {
+export function serve(o: { dir: string; ui: string; data: string; version: string; port?: number; /** take another port when that one is in use */ any?: boolean; token?: string; seal?: Seal }): Promise<Running> {
   const token = o.token ?? randomBytes(24).toString('base64url')
   const socks = new Set<WebSocket>()
-  const hub = new Hub(o.dir, o.data, o.version, (k, v) => { if (!socks.size) return; const s = JSON.stringify([k, v]); for (const w of socks) if (w.readyState === 1 && !(k === 'scope' && w.bufferedAmount > 200000)) w.send(s) })
+  const hub = new Hub(o.dir, o.data, o.version, (k, v) => { if (!socks.size) return; const s = JSON.stringify([k, v]); for (const w of socks) if (w.readyState === 1 && !(k === 'scope' && w.bufferedAmount > 200000)) w.send(s) }, o.seal)
   hub.ui0 = o.ui; hub.applyMic(); hub.applyHost()
   hub.toWindow = d => { for (const w of socks) if (w.readyState === 1 && w.bufferedAmount < 200000) w.send(d) }
   const same = (a?: string | null) => { if (!a) return false; const x = Buffer.from(a), y = Buffer.from(token); return x.length === y.length && timingSafeEqual(x, y) }

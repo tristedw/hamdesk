@@ -3,6 +3,7 @@ import { Minus, Plus, Repeat, X } from 'lucide-react'
 import { bandAt, cty, freq, get, grpAt, histMap, modeAt, put, radio, radioNr, setCfg, two, useS, dlg } from '../store.ts'
 import * as L from '../logic.ts'
 import { panels } from '../layout.ts'
+import { CallCard } from '../callcard.tsx'
 import { Joins } from './more.tsx'
 import { isCall } from '../../core/call.ts'
 import { checkField } from '../../core/contest.ts'
@@ -24,7 +25,7 @@ export default function Entry({ i }: { i: number }) {
   const near = useMemo(() => (e.call ? null : L.nearSpot(i)), [e.call, f, band, spots])
   const kind = !e.call || !chk ? '' : chk.dupe ? 'dupe' : !chk.ok ? 'no' : chk.newMults.length > 1 ? 'dbl' : chk.newMults.length ? 'mult' : 'qso'
   const nx = set.esm.on ? L.nextEsm(i) : null, m = L.msgsFor(i), fs = L.fields()
-  const root = useRef<HTMLDivElement>(null), shape = fs.map(x => x.k).join() + set.look.density + set.look.scale + set.look.fkeys + set.look.big + set.look.bold
+  const root = useRef<HTMLDivElement>(null), shape = fs.map(x => x.k).join() + set.look.density + set.look.scale + set.look.fkeys + set.look.big + set.look.bold + set.lookup.on
   useEffect(() => {
     const fit = () => { const el = root.current; if (el && el.scrollHeight > el.clientHeight + 2) panels.grow(i ? 'entry2' : 'entry', el.scrollHeight + 31) }
     const t = setTimeout(fit, 60); window.addEventListener('fit-entry', fit)
@@ -51,6 +52,7 @@ export default function Entry({ i }: { i: number }) {
       <div className="row" style={{ height: 46 }}><button className="b main" onClick={() => { L.log(i); L.focus(i) }}>Log</button><button className="b" title="Clear (Ctrl W)" onClick={() => L.wipe(i)}>Clear</button></div>
     </div>
     <Say i={i} kind={kind} />
+    <CallCard i={i} />
     {set.look.fkeys !== 'off' && <div className={'fkeys' + (set.look.fkeys === 'six' ? ' six' : '')}>{m.slice(0, set.look.fkeys === 'six' ? 6 : 12).map((k, n) => <button key={n} className={'fk' + (nx?.keys.includes(n + 1) ? ' next' : '') + (sending?.i === i && sending.key === n + 1 ? ' down' : '') + (k.text ? '' : ' empty')} title={k.text || 'Empty'} onClick={() => { L.fkey(i, n + 1); L.focus(i) }} onContextMenu={ev => menu(ev, [{ l: 'Edit messages', run: () => dlg('messages', g) }])}><small>F{n + 1}</small><span>{k.label || 'Empty'}</span></button>)}</div>}
     {e.stack.length > 0 && <div className="row wrap"><span className="dim">Waiting</span>{e.stack.map((c, k) => <span key={c} className="row" style={{ gap: 2 }}><button className="chip" onClick={() => L.popStack(i, k)}>{c}</button><button className="plain" aria-label={`Drop ${c}`} onClick={() => put(s => { const en = [...s.en] as typeof s.en; en[i] = { ...en[i], stack: en[i].stack.filter(x => x !== c) }; return { en } })}><X size={12} /></button></span>)}<span className="dim">Alt G takes the first</span></div>}
   </div>

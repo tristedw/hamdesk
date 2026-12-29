@@ -16,6 +16,7 @@ I wanted one program for the whole station that's quick to learn, so I built it.
   common commercial boxes
 - CW by WinKeyer, radio or serial line, RTTY and PSK, voice messages, WSJT-X link
 - Noise canceller for voice and CW, live or on a recording
+- Name, town and country of a call as you type it, with a link to its QRZ page
 - Clusters, bandmap, two radios, several computers on one log
 - Practice mode with a pretend radio and callers
 - Remote station: the radio, rotor and sound of a HamDesk on another computer work like
@@ -210,6 +211,18 @@ For WSJT-X, in Settings, Digital, WSJT-X and JTDX:
 
 Press **Start a log**, find your contest and check what you send. For everyday contacts pick
 **Everyday log**. Type a call, `Space` moves on, `Enter` logs it.
+
+### Names from QRZ
+
+Under the call box you see who you are talking to. Calls from the US, Canada and Germany
+work right away, through [HamDB](https://hamdb.org). For the rest of the world open
+**Settings, Call lookup** and sign in to [QRZ](https://www.qrz.com) with your call and password, or to
+[HamQTH](https://www.hamqth.com), which is free. A free QRZ account gives name, town and country for
+about 100 calls a day, a paid one adds the grid and has no limit.
+
+Typed calls go to those sites. Turn off **Show name, town and country when I type a call** to stop that.
+Logins stay on your computer. Windows locks them with your account, on Mac and Linux they sit in
+a plain file that only your user can read.
 
 ## Use your radio from somewhere else
 

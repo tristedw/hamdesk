@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, screen, session, shell, powerSaveBlocker } from 'electron'
+import { app, BrowserWindow, Menu, dialog, screen, session, shell, powerSaveBlocker, safeStorage } from 'electron'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -44,7 +44,7 @@ async function start() {
   const at = path.join(user, 'port.json')
   let last = 0
   try { last = +JSON.parse(fs.readFileSync(at, 'utf8')).port || 0 } catch { /* first run */ }
-  run = await serve({ dir, ui: path.join(__dirname, 'ui'), data: path.join(__dirname, 'data'), version: pkg.version, port: last, any: true })
+  run = await serve({ dir, ui: path.join(__dirname, 'ui'), data: path.join(__dirname, 'data'), version: pkg.version, port: last, any: true, seal: seal() })
   if (run.port !== last) try { fs.writeFileSync(at, JSON.stringify({ port: run.port })) } catch { /* picked again next time */ }
   run.hub.updater = up
   const origin = `http://127.0.0.1:${run.port}`
@@ -72,6 +72,8 @@ async function start() {
   await win.loadURL(run.url)
   setTimeout(() => { up?.check() }, 4000)
 }
+/** Windows locks saved logins with the account. Elsewhere that could stop the logger with a password window, there the file is readable by its owner only. */
+function seal() { return process.platform === 'win32' && safeStorage.isEncryptionAvailable() ? { lock: (s: string) => safeStorage.encryptString(s).toString('base64'), open: (s: string) => safeStorage.decryptString(Buffer.from(s, 'base64')) } : undefined }
 /** Lets a test hand out a pretend release. Only this computer can be named. */
 function testApi() { const u = process.env.HAMDESK_UPDATE_API; return u && /^http:\/\/127\.0\.0\.1:\d+$/.test(u) ? u : undefined }
 

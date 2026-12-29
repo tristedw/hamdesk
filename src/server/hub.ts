@@ -38,6 +38,8 @@ import { Paddle, canPaddle } from './paddle.ts'
 import { PaddleBox, oldPageOff, type BoxOpts } from './paddlebox.ts'
 import { RX, fitFar, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
+import { Callbook, type Seal } from './callbook.ts'
+import type { Site } from '../core/callbook.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
 import { LineKeyer, makeKeyer, type Keyer } from './keyer.ts'
 import { makeFsk, type Fsk } from './fsk.ts'
@@ -69,6 +71,7 @@ const EXT = 'bridge'
 const NOBOX: PaddleState = { s: 'off', v: {}, fw: 0, wait: 0, takes: false }
 export class Hub {
   store: Store
+  book: Callbook
   set: Settings
   cty: Cty
   scp: string[] = []
@@ -105,10 +108,11 @@ export class Hub {
   updater?: Updater
 
   emit: Emit
-  constructor(public dir: string, private data: string, public version: string, tell: Emit) {
+  constructor(public dir: string, private data: string, public version: string, tell: Emit, seal?: Seal) {
     this.emit = (k, v) => { tell(k, v); this.host?.hear(k, v) }
     for (const d of ['', 'wav', 'wav/letters', 'rec', 'backups', 'files']) fs.mkdirSync(path.join(dir, d), { recursive: true })
     this.store = new Store(path.join(dir, 'hamdesk.db'))
+    this.book = new Callbook(dir, version, this.store.book, seal)
     this.set = merge(defaults(DEFAULTS), this.store.get('settings'))
     let me = this.store.get<string>('me')
     if (!me) this.store.set('me', (me = randomUUID()))
@@ -876,6 +880,10 @@ export class Hub {
     findPlace: async (q: string) => { const j = JSON.parse((await this.grab('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q=' + encodeURIComponent(q.slice(0, 120)))).toString()) as { lat: string; lon: string; display_name: string }[]; return j.length ? { lat: +j[0].lat, lon: +j[0].lon, name: j[0].display_name.split(',').map(x => x.trim()).filter(x => x && !/^\d/.test(x)).slice(0, 3).join(', ') } : null },
     /** The licence address of a US call, or null. */
     usCall: async (call: string) => { try { const j = JSON.parse((await this.grab('https://callook.info/' + encodeURIComponent(call) + '/json')).toString()) as { status: string; location?: { latitude: string; longitude: string; gridsquare: string } }, l = j.location; return j.status === 'VALID' && l && Number.isFinite(parseFloat(l.latitude)) ? { lat: +l.latitude, lon: +l.longitude, grid: l.gridsquare } : null } catch { return null } },
+    /** Name and town for a typed call. */
+    lookCall: (call: string) => this.book.look(call),
+    callbooks: () => this.book.states(),
+    callbookLogin: (k: Site, user: string, pass: string) => { if (k !== 'qrz' && k !== 'hamqth') throw new Error('No such callbook'); return this.book.login(k, user, pass) },
     stopRotor: () => { for (const r of this.rotors.values()) r.stop() },
 
     wsReply: (nr: number, id: string, d: RawDecode, mods = 0) => this.wsjt[nr - 1]?.send(wsReply(id, d, mods)),

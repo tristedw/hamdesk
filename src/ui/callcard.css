@@ -1,0 +1,5 @@
+.callcard { min-height: 21px; display: flex; gap: 12px; align-items: center; white-space: nowrap; overflow: hidden; }
+.callcard > * { flex: none; } .callcard > .cut { flex: 0 1 auto; min-width: 0; } .callcard b { font-weight: 600; }
+.callcard .b { margin-block: -3px; }
+.cc-go { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.cc-login { display: flex; flex-direction: column; gap: 9px; } .cc-login h3, .cc-login p { margin: 0; }
