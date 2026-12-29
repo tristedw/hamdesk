@@ -25,6 +25,8 @@ import { Lpt, LptKeyer } from './lpt.ts'
 import { Mmtty } from './mmtty.ts'
 import { appXml, contactXml, deleteXml, fromContact, radioXml, readXml, scoreXml, spotXml } from '../core/broadcast.ts'
 import { bandOf, group, ssbMode } from '../core/bands.ts'
+import { partOf } from '../core/autoband.ts'
+import { AutoBand } from './autoband.ts'
 import { parseSpot, parseWwv, type Wwv } from '../core/spots.ts'
 import { wsFreeText, wsHalt, wsHighlight, wsReply, type RawDecode } from '../core/wsjt.ts'
 import { HoldKey } from './holdkey.ts'
@@ -174,7 +176,19 @@ export class Hub {
   // ---- hardware
   applyAll() { this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors() }
 
+  private putMode(nr: number, mode: string) { const r = this.rigs[nr - 1]; const g = group(mode); const m = mode === 'SSB' ? ssbMode(this.radios()[nr - 1].freqA) : mode; if (r) { const hw = g === 'DG' && m !== 'RTTY' ? this.set.digi.dataMode : m; const send = this.set.digi.engine === 'builtin' && this.set.digi.fsk[nr - 1].kind === 'afsk' && m === 'RTTY' && this.set.ptt[nr - 1] !== 'none' ? 'LSB' : hw; r.s.soft = send !== m ? [m, send] : undefined; r.setMode(send, g === 'DG' && (send === 'USB' || send === 'LSB')); this.emit('radio', r.s) } else { this.manual[nr - 1].mode = m; this.emit('radio', { ...this.manual[nr - 1] }) } }
+  private autos: (AutoBand | null)[] = [null, null]
+  private auto(nr: number, r: Rig) {
+    return new AutoBand(r, {
+      set: () => this.set.auto,
+      part: hz => { const d = this.eng?.def; return partOf(hz, this.set.plan, d?.modes, d?.digi ?? (!d || d.kind === 'general' ? undefined : 'RTTY')) },
+      busy: () => r.still || r.s.ptt || this.txNow[nr - 1] || this.talking === nr,
+      mode: m => this.putMode(nr, m), tell: () => this.emit('radio', r.s),
+    })
+  }
+
   private applyRigs() {
+    this.autos.forEach(a => a?.close())
     this.talkEnd()
     this.seeks.forEach(x => x?.stop()); this.seeks = [null, null]
     this.fsk.forEach(f => f?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); this.foot?.close(); this.foot = undefined
@@ -190,6 +204,7 @@ export class Hub {
       this.emit('radio', r.s)
       return r
     })
+    this.autos = this.rigs.map((r, i) => r && this.auto(i + 1, r))
     this.keyers = [0, 1].map(i => {
       if (i === 1 && s.so !== 'SO2R') return null
       const a = s.keyers[0], b = s.keyers[1]
@@ -592,7 +607,9 @@ export class Hub {
     resetNr: () => { this.claims.clear() },
 
     freq: (nr: number, vfo: 'A' | 'B', hz: number) => { this.seeks[nr - 1]?.stop(); const r = this.rigs[nr - 1]; if (!(hz > 0)) return; if (r) r.setFreq(vfo, Math.round(hz)); else { const m = this.manual[nr - 1]; if (vfo === 'A') m.freqA = hz; else m.freqB = hz; this.emit('radio', { ...m }) } },
-    mode: (nr: number, mode: string) => { this.seeks[nr - 1]?.stop(); const r = this.rigs[nr - 1]; const g = group(mode); const m = mode === 'SSB' ? ssbMode(this.radios()[nr - 1].freqA) : mode; if (r) { const hw = g === 'DG' && m !== 'RTTY' ? this.set.digi.dataMode : m; const send = this.set.digi.engine === 'builtin' && this.set.digi.fsk[nr - 1].kind === 'afsk' && m === 'RTTY' && this.set.ptt[nr - 1] !== 'none' ? 'LSB' : hw; r.s.soft = send !== m ? [m, send] : undefined; r.setMode(send, g === 'DG' && (send === 'USB' || send === 'LSB')); this.emit('radio', r.s) } else { this.manual[nr - 1].mode = m; this.emit('radio', { ...this.manual[nr - 1] }) } },
+    mode: (nr: number, mode: string) => { this.seeks[nr - 1]?.stop(); this.putMode(nr, mode); const r = this.rigs[nr - 1]; if (r) this.autos[nr - 1]?.hand(shownMode(r.s)) },
+    /** Back to the mode of the band part, after one was picked by hand. */
+    autoMode: (nr: number) => { this.autos[nr - 1]?.resume() },
     split: (nr: number, on: boolean, txHz?: number) => { const r = this.rigs[nr - 1], s = r?.s ?? this.manual[nr - 1]; const o = s.vfo === 'A' ? 'B' : 'A'; if (txHz) this.api.freq(nr, o, txHz); if (r) r.setSplit(on); else { this.manual[nr - 1].split = on; this.emit('radio', { ...this.manual[nr - 1] }) } },
     vfo: (nr: number, v: 'A' | 'B') => { const r = this.rigs[nr - 1]; if (r) r.setVfo(v); else { this.manual[nr - 1].vfo = v; this.emit('radio', { ...this.manual[nr - 1] }) } },
     swapVfo: (nr: number) => { const r = this.rigs[nr - 1]; if (r) r.swap(); else { const m = this.manual[nr - 1]; [m.freqA, m.freqB] = [m.freqB, m.freqA]; this.emit('radio', { ...m }) } },
@@ -625,7 +642,7 @@ export class Hub {
     seekStop: (nr: number) => { this.seeks[nr - 1]?.stop() },
     memRead: async (nr: number, a: number, b: number) => { const r = this.rig(nr), out: MemCh[] = []; for (let n = a; n <= b; n++) { if (!r.s.connected) throw new Error('Lost the radio'); const m = await r.readMem(n); if (m) out.push(m) } return out },
     memWrite: (nr: number, m: MemCh) => this.rig(nr).writeMem(m),
-    memRecall: (nr: number, n: number) => { this.seeks[nr - 1]?.stop(); this.rig(nr).recallMem(n) },
+    memRecall: (nr: number, n: number) => { this.seeks[nr - 1]?.stop(); this.autos[nr - 1]?.land(); this.rig(nr).recallMem(n) },
     menuRead: async (nr: number, l: number[]) => { const r = this.rig(nr), out: Record<number, string> = {}; for (const n of l) { if (!r.s.connected) throw new Error('Lost the radio'); const v = await r.readMenu(n); if (v !== null) out[n] = v } return out },
     menuWrite: (nr: number, n: number, raw: string) => { const m = MENU450.find(x => x.n === n); if (!m || m.ro || !/^[+-]?\d+$/.test(raw)) throw new Error('That item can only be changed on the radio'); return this.rig(nr).writeMenu(n, raw) },
     power: (nr: number, on: boolean) => this.rig(nr).power(on),
@@ -818,6 +835,6 @@ export class Hub {
 
   /** The window is gone, so nobody can let go of the button. */
   left() { if (this.talking && !this.hold?.up) this.talkEnd() }
-  close() { this.timers.forEach(clearInterval); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.store.close() }
+  close() { this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.store.close() }
 }
 export type Api = Hub['api']

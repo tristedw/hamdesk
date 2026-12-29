@@ -129,6 +129,8 @@ export interface Sked {
 /** A radio on LSB can be doing RTTY from the sound card. This is the mode to log. */
 export const shownMode = (r: { mode: string; soft?: [string, string] }) => (r.soft && r.soft[1] === r.mode ? r.soft[0] : r.mode)
 export interface RadioState {
+  /** mode follows the band, or waits because a mode was picked by hand */
+  auto?: 'on' | 'held'
   /** what we asked for, and what the radio is set to for it */
   soft?: [string, string]
   nr: number

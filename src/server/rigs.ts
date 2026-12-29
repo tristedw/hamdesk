@@ -348,6 +348,7 @@ export class YaesuRig extends AsciiRig {
   setRit(hz: number, on: boolean) { super.setRit(hz, on); this.cmd('RC;' + (hz ? `R${hz > 0 ? 'U' : 'D'}${String(Math.abs(hz)).padStart(4, '0')};` : '') + `RT${on ? 1 : 0};`) }
   setFilter(n: boolean) { super.setFilter(n); if (!this.cfg.filterNarrow) this.cmd(`NA0${n ? 1 : 0};`) }
   setAnt(n: number) { this.cmd(`AN0${n};`) }
+  sending() { return this.query('TX').then(m => (m === null ? this.s.ptt : m !== '0')) }
   protected askAf() { this.q.add({ out: 'AG0;', wait: 300, set: true }) }
   protected setAf(v: string) { this.cmd(v + ';', 'a') }
   cwSpeed(w: number) { this.wpm = w; this.cmd(`KS${String(w).padStart(3, '0')};`, 'w') }

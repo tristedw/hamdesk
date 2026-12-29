@@ -354,6 +354,8 @@ export function setBand(i: number, id: string) {
 const lastF: Record<string, number> = {}
 export function stepBand(i: number, d: 1 | -1) { const s = get(), l = (s.eng?.def.bands ?? ['160m', '80m', '40m', '20m', '15m', '10m']).filter(b => bandInfo(b)), k = l.indexOf(bandAt(i)); setBand(i, l[(k + d + l.length) % l.length]) }
 export function setMode(i: number, m: string) { const f = freq(i); rpc.mode(radioNr(i), m === 'SSB' ? modeFor('PH', f) : m).catch(fail) }
+/** Turns it on or off, or picks it up again after a mode was set by hand. */
+export function autoMode(i: number) { const on = get().set.auto.on; if (on && radio(i).auto === 'held') rpc.autoMode(radioNr(i)).catch(fail); else setCfg(s => { s.auto.on = !on }) }
 export function step(i: number, d: 1 | -1, big = false) { const s = get(), t = s.set.tune, n = big ? t.pgStep : grpAt(i) === 'PH' ? t.ssbStep : t.cwStep; const base = pend[i] && Date.now() - pend[i]!.t < 600 ? pend[i]!.f : freq(i); const f = Math.round((base + d * n) / 10) * 10; pend[i] = { f, t: Date.now() }; rpc.freq(radioNr(i), vfoOf(i), f).catch(fail) }
 const pend: ({ f: number; t: number } | undefined)[] = []
 export function setWpm(nr: number, w: number) { const v = Math.max(5, Math.min(99, Math.round(w))); put(s => { const wpm = [...s.wpm] as [number, number]; wpm[nr - 1] = v; if (s.set.so !== 'SO2R') wpm[0] = wpm[1] = v; return { wpm } }); rpc.speed(nr, v).catch(() => {}); if (nr === 1) { clearTimeout(ws); ws = setTimeout(() => setCfg(s => { s.cw.wpm = v }), 3000) } }

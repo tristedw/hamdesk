@@ -4,6 +4,8 @@ import type { Fake, State } from './radios.ts'
 export class Fake450 implements Fake {
   s: State = { A: 14025000, B: 14030000, mode: { A: 'CW', B: 'CW' }, vfo: 'A', split: false, ptt: false, rit: 0, ritOn: false, wpm: 20, sent: '', narrow: false, data: false, af: '128' }
   log: string[] = []
+  /** every mode it was told to use */
+  modes: string[] = []
   /** plain settings: command, then what it takes */
   reg: Record<string, string> = { RG0: '255', SQ0: '000', GT0: '4', PA0: '1', RA0: '0', NB0: '0', NR0: '0', RL0: '05', SH0: '16', IS0: '+0000', BP00: '000', BP01: '200', CO00: '00', CO01: '16', PC: '100', MG: '128', VX: '0', VD: '0500', VG: '128', ML0: '000', MS: '2', KR: '1', BI: '1', SD: '0200', CS: '0', KP: '06', CT0: '0', OS0: '0', CN0: '12', LK: '0', FS: '0', DA: '0400', SC: '0', TS: '0', AC: '000' }
   private ok: Record<string, RegExp> = { RG0: /^([01]\d\d|2[0-4]\d|25[0-5])$/, SQ0: /^([01]\d\d|2[0-4]\d|25[0-5])$/, GT0: /^[0-4]$/, RL0: /^(0[1-9]|1[01])$/, SH0: /^([0-2]\d|3[01])$/, IS0: /^[+-](0\d{3}|1000)$/, BP00: /^00[01]$/, BP01: /^(?!000)([0-3]\d\d|400)$/, CO00: /^(-[12]|0[0-2])$/, CO01: /^(0[1-9]|[12]\d|3[0-2])$/, PC: /^(0(0[5-9]|[1-9]\d)|100)$/, VD: /^(0[1-9]|[12]\d|30)00$/, ML0: /^00[01]$/, MS: /^[123]$/, SD: /^\d{4}$/, KP: /^(0[2-9]|10)$/, CT0: /^[012]$/, OS0: /^[012]$/, CN0: /^[0-4]\d$/, DA: /^0[0-8]00$/, SC: /^[012]$/, AC: /^00[012]$/, MG: /^[012]\d\d$/, VG: /^[012]\d\d$/ }
@@ -14,6 +16,8 @@ export class Fake450 implements Fake {
   /** the meter hangs a little unless AGC is fast */
   private hang = 0
   on = true
+  /** the real one moves its dial this much between CW and sideband */
+  pitch = 0
   private km: Record<string, string> = {}
   private txt = ''
   private inMem = 0
@@ -31,7 +35,7 @@ export class Fake450 implements Fake {
     if (k === 'ID') return 'ID0244'
     if (k === 'PS') { if (!a) return 'PS1'; if (a === '0') this.on = false; return }
     if (k === 'FA' || k === 'FB') { const v = k[1] as 'A' | 'B'; if (!a) return k + z(s[v], 8); if (!/^\d{8}$/.test(a)) return no(); s[v] = +a; return }
-    if (k === 'MD') { if (a === '0') return 'MD0' + (s.data ? (s.mode[s.vfo] === 'LSB' ? '8' : 'C') : M[s.mode[s.vfo]]); s.data = a[1] === 'C' || a[1] === '8'; const w = a[1] === 'C' ? 'USB' : a[1] === '8' ? 'LSB' : inv[a[1]]; if (!w) return no(); s.mode[s.vfo] = w; return }
+    if (k === 'MD') { if (a === '0') return 'MD0' + (s.data ? (s.mode[s.vfo] === 'LSB' ? '8' : 'C') : M[s.mode[s.vfo]]); s.data = a[1] === 'C' || a[1] === '8'; const w = a[1] === 'C' ? 'USB' : a[1] === '8' ? 'LSB' : inv[a[1]]; if (!w || s.ptt) return no(); this.modes.push(w); if (this.pitch && (w === 'CW') !== (s.mode[s.vfo] === 'CW')) s[s.vfo] += w === 'CW' ? this.pitch : -this.pitch; s.mode[s.vfo] = w; return }
     if (k === 'FT') { if (!a) return 'FT' + (s.split ? 1 : 0); if (!/^[01]$/.test(a)) return no(); s.split = a === '1'; return }
     if (k === 'TX') { if (!a) return 'TX' + (s.ptt ? 1 : 0); if (!/^[01]$/.test(a)) return no(); s.ptt = a === '1'; return }
     if (k === 'VS') { if (!a) return 'VS' + (s.vfo === 'B' ? 1 : 0); s.vfo = a === '1' ? 'B' : 'A'; return }

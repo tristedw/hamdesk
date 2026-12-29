@@ -109,6 +109,7 @@ add('Tune', 'vfocopy', 'Copy this VFO to the other', 'Alt+F12', () => { rpc.freq
 add('Tune', 'ritclear', 'Clear RIT', 'Alt+C', () => { rpc.rit(nr(), 0, false).catch(fail) })
 add('Tune', 'ritup', 'RIT up 10 Hz', 'Shift+ArrowUp', () => { const r = radio(i()); rpc.rit(nr(), r.rit + 10, true).catch(fail) }, { entry: true })
 add('Tune', 'ritdn', 'RIT down 10 Hz', 'Shift+ArrowDown', () => { const r = radio(i()); rpc.rit(nr(), r.rit - 10, true).catch(fail) }, { entry: true })
+add('Tune', 'automode', 'Auto mode and filter by band', '', () => L.autoMode(i()))
 add('Tune', 'filter', 'Wide or narrow filter', "Alt+'", () => { rpc.filter(nr(), !radio(i()).narrow).catch(fail) })
 add('Tune', 'antenna', 'Next antenna', 'Alt+F9', () => { const l = get().set.antennas.filter(a => a.bands.includes(bandAt(i()))); if (!l.length) return toast('No antennas are set up for this band', 'info', { label: 'Set up', run: () => dlg('settings', 'rotors') }); antIx = (antIx + 1) % l.length; rpc.antenna(nr(), l[antIx].code).catch(fail); toast(`Antenna: ${l[antIx].name}`) })
 let antIx = 0, cutWas = ''

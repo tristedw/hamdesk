@@ -71,6 +71,8 @@ export abstract class Rig extends EventEmitter<{ state: [RadioState]; scope: [Sc
   protected doSend(_s: string | number[]) {}
   /** The meter right now, dB over S9. */
   level(): Promise<number | null> { return Promise.resolve(null) }
+  /** Is it sending, asked fresh where the radio can say. */
+  sending(): Promise<boolean> { return Promise.resolve(this.s.ptt) }
   /** Where the radio really is, asked fresh. */
   where(): Promise<number | null> { return Promise.resolve(null) }
   readonly hasMem: boolean = false

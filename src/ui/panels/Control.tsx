@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Square } from 'lucide-react'
 import { dlg, fail, freq, modeAt, radio, radioNr, setCfg, toast, two, useS, vfoOf } from '../store.ts'
 import { MEM_MODE, MENU450, PMS, TONES, csvMem, memCsv, menuRaw, menuVal, peaks, sUnits, show, type Ctl, type CtlGroup, type MemCh, type MenuItem } from '../../core/control.ts'
 import { D, Seg, Void, pick, save, spotIn, useSize, useView } from '../bits.tsx'
-import { qsy, setMode, spotOk, typeCall } from '../logic.ts'
+import { qsy, autoMode, setMode, spotOk, typeCall } from '../logic.ts'
 import { SEEK, pass, seek, seekRange, seekStop, type SeekCfg } from '../seek.ts'
 import { rpc } from '../rpc.ts'
 import { Talk } from '../talk.tsx'
@@ -76,10 +76,15 @@ function Vfo({ i, nr, spec }: { i: number; nr: number; spec: Ctl[] }) {
   return <div className="rc-vfo">
     <div className="row"><b className="rc-ab">{v}</b><div className="rc-fq" role="group" aria-label={`${(f / 1000).toFixed(2)} kHz. Scroll over a digit to tune it.`} title="Scroll over a digit to tune it">{[...s].map((c, k) => <span key={k}><span className="rc-dig" onWheel={e => spin((e.deltaY < 0 ? 1 : -1) * DIG[k])} onClick={e => { const b = e.currentTarget.getBoundingClientRect(); spin((e.clientY < b.top + b.height / 2 ? 1 : -1) * DIG[k]) }}><D v={c} /></span>{(k === 1 || k === 4) && c !== ' ' && <D v="." />}</span>)}</div>
       <button className="plain rc-other" title="Swap VFO A and B" onClick={() => { rpc.swapVfo(nr).catch(fail) }}><b>{v === 'A' ? 'B' : 'A'}</b> <D v={((v === 'A' ? r.freqB : r.freqA) / 1000).toFixed(2)} /></button></div>
-    <div className="rc-keys">{['LSB', 'USB', 'CW', 'CWR', 'AM', 'FM', 'RTTY'].map(m => <button key={m} className={'b sm' + (mode === m ? ' on' : '')} aria-pressed={mode === m} onClick={() => setMode(i, m)}>{m === 'CWR' ? 'CW-R' : m}</button>)}</div>
+    <div className="rc-keys"><AutoKey i={i} />{['LSB', 'USB', 'CW', 'CWR', 'AM', 'FM', 'RTTY'].map(m => <button key={m} className={'b sm' + (mode === m ? ' on' : '')} aria-pressed={mode === m} onClick={() => setMode(i, m)}>{m === 'CWR' ? 'CW-R' : m}</button>)}</div>
     <div className="rc-keys"><button className="b sm" onClick={() => { rpc.vfo(nr, v === 'A' ? 'B' : 'A').catch(fail) }}>A/B</button><button className="b sm" onClick={() => { rpc.swapVfo(nr).catch(fail) }}>Swap</button>{extra.map(c => <Key key={c.id} nr={nr} c={c} />)}<button className={'b sm' + (r.split ? ' on' : '')} aria-pressed={r.split} onClick={() => { rpc.split(nr, !r.split).catch(fail) }}>Split</button>
       <span className="step"><button aria-label="RIT down" onClick={() => { rpc.rit(nr, r.rit - 10, true).catch(fail) }}>-</button><button className={r.ritOn ? 'k-mult' : ''} title="RIT on and off" onClick={() => { rpc.rit(nr, r.rit, !r.ritOn).catch(fail) }}>RIT {r.rit > 0 ? '+' : ''}{r.rit}</button><button aria-label="RIT up" onClick={() => { rpc.rit(nr, r.rit + 10, true).catch(fail) }}>+</button></span>{r.rit !== 0 && <button className="b sm" onClick={() => { rpc.rit(nr, 0, false).catch(fail) }}>Clear RIT</button>}</div>
   </div>
+}
+
+function AutoKey({ i }: { i: number }) {
+  const a = useS(s => radio(i, s).auto), on = useS(s => s.set.auto.on)
+  return <button className={'b sm rc-auto' + (on ? (a === 'held' ? ' held' : ' on') : '')} aria-pressed={on} title={!on ? 'Mode and filter follow the part of the band' : a === 'held' ? 'Waiting, you picked this mode. It starts again in the next part of the band, or press now' : 'Mode and filter follow the part of the band. Press to turn it off'} onClick={() => autoMode(i)}>{a === 'held' ? 'Auto waits' : 'Auto'}</button>
 }
 
 // ---- meter
