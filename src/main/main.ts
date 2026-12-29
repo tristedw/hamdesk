@@ -47,7 +47,6 @@ async function start() {
   run = await serve({ dir, ui: path.join(__dirname, 'ui'), data: path.join(__dirname, 'data'), version: pkg.version, port: last, any: true })
   if (run.port !== last) try { fs.writeFileSync(at, JSON.stringify({ port: run.port })) } catch { /* picked again next time */ }
   run.hub.updater = up
-  run.hub.shell = { front: () => !win || !!BrowserWindow.getFocusedWindow(), raise: () => { if (!win || win.isMinimized() || BrowserWindow.getFocusedWindow()) return; app.focus({ steal: true }); win.focus() } }
   const origin = `http://127.0.0.1:${run.port}`
   const mine = (u: string) => { try { return new URL(u).origin === origin } catch { return false } }
   app.on('web-contents-created', (_e, c) => {

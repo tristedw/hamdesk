@@ -7,7 +7,7 @@ import type { RadioState } from '../core/types.ts'
 import type { RotorAct } from '../core/rotor.ts'
 import { PROTO, RX, TX, type El, type FarState, type Snap } from '../core/station.ts'
 import { proof, sameText } from './host.ts'
-import { isOwn, viaRelay, type Sock } from './relay.ts'
+import { isOwn, relayWhy, viaRelay, type Sock } from './relay.ts'
 import { Keyer } from './keyer.ts'
 import { Rig, type Scope } from './rig.ts'
 import { Rotor } from './rotor/base.ts'
@@ -26,23 +26,19 @@ export class Far extends EventEmitter<Ev> {
   private heard = 0
   private goes = 0
   private dead = false
-  /** no use in opening a tunnel, the relay says the station is not there */
-  away = false
-  constructor(private o: { /** tried first */ relay?: { at: string; pass: string }; /** tried in turn, the first one is the one we want */ hosts: string[]; port: number; key: string; name: string; version: string }) { super(); this.setMaxListeners(30); setImmediate(() => this.dial()) }
+  constructor(private o: { /** tried first */ relay?: { at: string; pass: string }; /** addresses to try after that */ hosts: string[]; port: number; key: string; name: string; version: string }) { super(); this.setMaxListeners(30); setImmediate(() => this.dial()) }
   get up() { return this.s.s === 'on' }
   private tell(s: FarState) { this.s = s; this.emit('state', s) }
 
   private dial() {
     if (this.dead) return
-    // a tunnel can take many seconds to open its far side
+    // someone's own tunnel can take many seconds to open its far side
     const r = this.o.relay, ways = this.o.hosts.length + (r ? 1 : 0), at = this.goes % ways, far = r && at === 0, host = far ? '' : this.o.hosts[at - (r ? 1 : 0)], own = !far && isOwn(host)
     const w: Sock = this.w = far ? viaRelay(r.at, r.pass, this.o.key) : new WebSocket(`ws://${host.includes(':') ? `[${host}]` : host}:${this.o.port}`, { handshakeTimeout: own ? 20000 : 6000, perMessageDeflate: false, maxPayload: 4 << 20 }), mine = randomBytes(18).toString('base64url')
-    let theirs = '', final = '', shut = false
+    let theirs = '', final = '', say = '', busy = false
     const slow = setTimeout(() => { if (!this.up) w.terminate() }, far ? 15000 : 40000)
-    if (far) this.away = false
     w.on('error', e => {
-      if (far) { this.away = /\b404\b/.test(e.message); if (e.message === 'wrong code' || /\b403\b/.test(e.message)) final = 'The station code is wrong or out of date. Copy it again from the station.' }
-      shut = own && ((e as NodeJS.ErrnoException).code === 'ECONNREFUSED' || (e as { errors?: { code?: string }[] }).errors?.some(x => x.code === 'ECONNREFUSED') === true)
+      if (far) { say = /\b404\b/.test(e.message) ? 'HamDesk at the station is not online. This one keeps trying.' : relayWhy(e.message) || 'The relay does not answer. HamDesk keeps trying.'; busy = /response: (429|5)/.test(e.message); if (e.message === 'wrong code' || /\b403\b/.test(e.message)) final = 'The station code is wrong or out of date. Copy it again from the station.' }
     })
     w.on('close', () => {
       clearTimeout(slow)
@@ -51,9 +47,9 @@ export class Far extends EventEmitter<Ev> {
       const was = this.up
       for (const x of this.wait.values()) { clearTimeout(x.t); x.no(new Error('Lost the link to the station')) }
       this.wait.clear()
-      this.tell(final ? { s: 'no', why: final } : { s: 'wait', shut, why: this.away ? 'HamDesk at the station is not online.' : shut && r ? 'The relay does not answer.' : shut ? 'The tunnel is not open.' : was ? 'Lost the link to the station.' : 'The station does not answer yet.' })
+      this.tell(final ? { s: 'no', why: final } : { s: 'wait', why: say || (was ? 'Lost the link to the station. Connecting again.' : r && !far && this.s.why ? this.s.why : 'The station does not answer. HamDesk keeps trying.') })
       // a wrong code will not fix itself soon
-      this.t = setTimeout(() => this.dial(), final && ways === 1 ? 15000 : was ? 500 : at + 1 < ways ? 300 : Math.min(8000, 1500 + 500 * this.goes))
+      this.t = setTimeout(() => this.dial(), final && ways === 1 ? 15000 : was ? 500 : at + 1 < ways ? 300 : busy ? 30000 : Math.min(8000, 1500 + 500 * this.goes))
       this.goes = was ? 0 : this.goes + 1
     })
     w.on('message', (d, bin) => {
@@ -66,7 +62,7 @@ export class Far extends EventEmitter<Ev> {
       else if (m.k === 'ok') {
         if (!sameText(m.a, proof(this.o.key, 'station', mine, theirs))) { final = 'Something else answers on that port, not your station.'; w.terminate(); return }
         this.goes = 0; this.snap = m.snap!
-        this.tell({ s: 'on', call: m.snap!.call, send: m.snap!.send, by: far ? 'relay' : own ? 'tunnel' : 'direct' })
+        this.tell({ s: 'on', call: m.snap!.call, send: m.snap!.send, by: far ? 'relay' : 'direct' })
         this.emit('snap', m.snap!)
         // often enough that the station can stop sending quickly when we vanish
         this.tick = setInterval(() => { if (Date.now() - this.heard > 6000) { w.terminate(); return } w.send(JSON.stringify({ t: Date.now() })) }, 200)

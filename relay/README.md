@@ -1,6 +1,6 @@
 # Relay
 
-Lets a HamDesk at the radio and a HamDesk somewhere else meet, without a tunnel or an open port.
+Lets a HamDesk at the radio and a HamDesk somewhere else meet, without an open port.
 It runs on your own Cloudflare account, the free plan is enough for about a day of listening per day.
 
     npx wrangler login

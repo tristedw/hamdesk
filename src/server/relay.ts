@@ -2,12 +2,12 @@ import { EventEmitter } from 'node:events'
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
 import WebSocket from 'ws'
 
-/** This computer, where a tunnel comes out. */
+/** This computer, where someone's own tunnel comes out. */
 export const isOwn = (h: string) => /^(127\.|localhost\b|::1$)/.test(h)
 /** What a link needs, a plain websocket has it too. */
 export interface Sock {
   readonly readyState: number; readonly bufferedAmount: number
-  send(d: string | Buffer): void; close(): void; terminate(): void
+  send(d: string | Buffer): void; /** for news that can wait a moment */ later?(d: string): void; close(): void; terminate(): void
   on(k: 'message', f: (d: Buffer, bin: boolean) => void): unknown
   on(k: 'close', f: () => void): unknown
   on(k: 'error', f: (e: Error) => void): unknown
@@ -40,12 +40,15 @@ export class Pipe extends EventEmitter implements Sock {
   hello() { this.raw.send(this.salt) }
   /** Counts what is still on its way too, the relay takes things faster than the other end does. */
   get bufferedAmount() { return this.size + this.raw.full() + Math.max(0, this.sent - this.seen - AWAY) }
-  send(d: string | Buffer) {
+  send(d: string | Buffer) { this.put(d, typeof d === 'string') }
+  later(d: string) { this.put(d, false) }
+  /** Sound and meters wait for each other, anything else goes at once and takes them along. */
+  private put(d: string | Buffer, now: boolean) {
     if (this.readyState !== 1) return
     const b = Buffer.from(d as string), h = Buffer.alloc(4)
     h.writeUInt32BE(b.length); h[0] = typeof d === 'string' ? 0 : 1
     this.q.push(h, b); this.size += b.length + 4
-    if (typeof d === 'string' && this.as === 'guest') { if (!this.soon) { this.soon = true; queueMicrotask(() => { this.soon = false; this.flush() }) } }
+    if (now) { if (!this.soon) { this.soon = true; queueMicrotask(() => { this.soon = false; this.flush() }) } }
     else this.t ??= setTimeout(() => this.flush(), this.hold)
   }
   private iv(n: number) { const b = Buffer.alloc(12); b.writeUIntBE(n, 6, 6); return b }
@@ -87,6 +90,13 @@ export class Pipe extends EventEmitter implements Sock {
 
 const dial = (at: string, pass: string, as: string) => new WebSocket(`${isOwn(at) ? 'ws' : 'wss'}://${at}/`, { handshakeTimeout: 10000, perMessageDeflate: false, maxPayload: 5 << 20, headers: { authorization: `Bearer ${pass}`, 'x-hamdesk': as } })
 
+/** What went wrong at the relay, in words. Empty when it is nothing special. */
+export function relayWhy(e: string): string {
+  const n = +(e.match(/response: (\d+)/)?.[1] ?? 0), d = new Date()
+  if (n === 429 || n >= 500) return `${n === 429 ? "The relay's free requests for today are used up" : `The relay has a problem (${n}). Its free requests for today may be used up`}. They start again at ${new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. HamDesk keeps trying.`
+  return /ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/.test(e) ? 'No way to the relay. Check the internet on this computer. HamDesk keeps trying.' : ''
+}
+
 /** Our way to a station through a relay. */
 export function viaRelay(at: string, pass: string, key: string): Pipe {
   const w = dial(at, pass, 'guest'), p = new Pipe({ send: d => { if (w.readyState === 1) w.send(d) }, end: now => (now ? w.terminate() : w.close()), full: () => w.bufferedAmount }, key, 'guest')
@@ -113,9 +123,9 @@ export class RelayPost {
   private go() {
     if (this.dead) return
     const w = this.w = dial(this.at, this.pass, 'station')
-    let why = 'The relay does not answer yet'
+    let why = 'The relay does not answer. HamDesk keeps trying.', busy = false
     w.on('open', () => { this.goes = 0; this.heard = Date.now(); this.tell({ s: 'on' }) })
-    w.on('error', e => { if (/\b403\b/.test(e.message)) why = 'This relay does not know this station. Paste its line again' })
+    w.on('error', e => { if (/\b403\b/.test(e.message)) why = 'This relay does not know this station. Paste its line again'; else { const x = relayWhy(e.message); busy = /response: (429|5)/.test(e.message); if (x) why = x } })
     w.on('message', (d, bin) => {
       this.heard = Date.now()
       if (bin) { this.p?.take(d as Buffer); return }
@@ -132,7 +142,7 @@ export class RelayPost {
       this.drop()
       if (this.dead || this.w !== w) return
       this.tell({ s: why.startsWith('This') ? 'no' : 'wait', why })
-      this.t = setTimeout(() => this.go(), Math.min(30000, 1000 * 2 ** Math.min(5, this.goes++)))
+      this.t = setTimeout(() => this.go(), busy ? 30000 : Math.min(30000, 1000 * 2 ** Math.min(5, this.goes++)))
     })
   }
   private drop() { const p = this.p; this.p = null; this.id = -1; p?.lost() }

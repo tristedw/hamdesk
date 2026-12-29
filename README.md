@@ -37,7 +37,7 @@ Settings, Updates.
 - Clusters, bandmap, two radios, several computers on one log
 - Practice mode with a pretend radio and callers
 - Remote station: the radio, rotor and sound of a HamDesk on another computer work like
-  your own, over any tunnel or your own free Cloudflare relay (folder `relay`).
+  your own, over [your own free relay](#set-up-a-relay).
   Needs a code, and stops sending when the link drops
 - Settings and paddle keying for my
   [remote CW keyer](https://github.com/tristedw/remote-cw-keyer)
@@ -52,6 +52,50 @@ Settings, Updates.
 Most of this has only been tested against simulated gear so far. The contest
 picker says which contests have only a rough score. Open an issue if your radio
 misbehaves.
+
+## Use your radio from somewhere else
+
+You need HamDesk on both computers, the one at the radio and the one you sit at.
+
+1. Set up a relay, see below. You do that once.
+2. At the radio: Settings, Remote station, **Radio is here**. Turn it on, tick
+   **It may transmit** if you want to send, paste the relay's line and copy the
+   station code.
+3. On the other one: Settings, Remote station, **Radio is somewhere else**. Paste the
+   code and connect.
+
+From then on both computers find each other when HamDesk is open on them. There are no
+ports to open and nothing to change on your router.
+
+### Set up a relay
+
+The relay is a tiny program on your own Cloudflare account. The free plan is enough,
+that's around a day of listening per day.
+
+1. Make a free account at [cloudflare.com](https://dash.cloudflare.com/sign-up). Open
+   **Workers & Pages** there once, so it gives you a `workers.dev` name.
+2. Install [Node](https://nodejs.org), then download this repo (Code, Download ZIP)
+   and unzip it. Any computer will do.
+3. Open a terminal in its `relay` folder and run
+
+   ```
+   npx wrangler login
+   node deploy.mjs
+   ```
+
+   The first one opens your browser to sign in. The second one prints a line like
+   `hamdesk-1a2b3c4d5e6f7a8b.yourname.workers.dev/Xk3...`
+4. At the radio, paste the whole line in Settings, Remote station, Radio is here,
+   **Relay**. It says Connected after a few seconds.
+5. Copy the station code and paste it on the other computer.
+
+Treat the line and the station code like passwords. Sound and commands are encrypted
+between your two computers, so Cloudflare can't listen in or use your radio. If the line
+got out, run `node deploy.mjs hamdesk-1a2b3c4d5e6f7a8b` with your own name to get a new
+one, press **Make a new code** at the radio, and paste both again.
+
+If the free requests run out for the day, HamDesk says so and connects again when they
+come back at midnight UTC. A relay adds a bit of delay, about a tenth of a second here.
 
 ## Build
 

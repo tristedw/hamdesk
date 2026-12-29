@@ -12,7 +12,8 @@ export default {
     // OWNER is a hash, set when this was deployed. Without it nobody gets in
     const pass = q.headers.get('authorization')?.match(/^Bearer ([\w-]{20,80})$/)?.[1]
     if (!pass || !env.OWNER || await hash(pass) !== env.OWNER) return no(403, 'No')
-    return env.ROOM.get(env.ROOM.idFromName('main')).fetch(q)
+    try { return await env.ROOM.get(env.ROOM.idFromName('main')).fetch(q) }
+    catch (e) { return /exceed|free tier/i.test(e.message) ? no(429, 'Used up for today') : no(503, 'Try again') }
   }
 }
 

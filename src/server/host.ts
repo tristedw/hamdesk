@@ -33,7 +33,7 @@ export const PASS = new Set(['radio', 'panel', 'meter', 'seek', 'rotor', 'rotorL
 const SENDS = new Set(['cw', 'tuneCw', 'paddle'])
 
 /**
- * Lets one other HamDesk use this radio. Listens on this computer only, a tunnel brings the other end here.
+ * Lets one other HamDesk use this radio. Listens on this computer only, the other end comes in through a relay.
  * Anything the guest started sending stops when the guest goes quiet.
  */
 export class Host {
@@ -172,7 +172,8 @@ export class Host {
     }
     const w = this.who
     if (!w || !PASS.has(k) || ((k === 'scope' || k === 'meter') && w.bufferedAmount > 20000)) return
-    this.say(w, { e: k, v })
+    if (w.later && (k === 'scope' || k === 'meter' || k === 'panel')) w.later(JSON.stringify({ e: k, v }))
+    else this.say(w, { e: k, v })
   }
   /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. */
   rx(d: Buffer) { const w = this.who; if (w?.readyState === 1 && d[0] === RX && w.bufferedAmount < 24000) w.send(d) }

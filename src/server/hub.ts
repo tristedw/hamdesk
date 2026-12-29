@@ -66,8 +66,6 @@ interface UiState { focus: number; active: number; run: boolean[]; caption: stri
 /** marks a contact that came from the other logger, so it does not go back there */
 const EXT = 'bridge'
 
-/** wait after each try to open the tunnel, ms */
-const TUNNEL = [25000, 45000, 90000, 180000, 300000, 600000]
 const NOBOX: PaddleState = { s: 'off', v: {}, fw: 0, wait: 0, takes: false }
 export class Hub {
   store: Store
@@ -105,9 +103,6 @@ export class Hub {
   readonly me: string
   /** set by the desktop shell, not there without a window */
   updater?: Updater
-  /** the desktop window, also set by the shell */
-  shell?: { front: () => boolean; raise: () => void }
-  private wasFront = 0
 
   emit: Emit
   constructor(public dir: string, private data: string, public version: string, tell: Emit) {
@@ -494,16 +489,12 @@ export class Hub {
     this.far?.close(); this.far = null
     const c = this.set.far
     if (!c.on || !c.key) { this.emit('far', { s: 'off' }); return }
-    const f = this.far = new Far({ relay: c.relay && c.pass ? { at: c.relay, pass: c.pass } : undefined, hosts: [...new Set([c.host || '127.0.0.1', '127.0.0.1'])], port: c.port, key: c.key, name: this.name, version: this.version })
-    let was: FarState['s'] = 'wait', tries = 0, next = isOwn(c.host || '127.0.0.1') && !c.relay ? 0 : Date.now() + 40000
-    this.wasFront = 0
+    const f = this.far = new Far({ relay: c.relay && c.pass ? { at: c.relay, pass: c.pass } : undefined, hosts: c.relay && c.pass && isOwn(c.host || '127.0.0.1') ? [] : [c.host || '127.0.0.1'], port: c.port, key: c.key, name: this.name, version: this.version })
+    let was: FarState['s'] = 'wait'
     f.on('state', s => {
       this.emit('far', s); this.boxAim()
       if (was === 'on' && s.s !== 'on') for (const nr of [1, 2]) this.farNo(nr, '')
       was = s.s
-      // a tunnel that drops is opened again, less often each time and not forever
-      if (s.s === 'on') { if (Date.now() - this.wasFront < 60000) this.shell?.raise(); this.wasFront = 0; tries = 0; next = Date.now() + (s.by === 'tunnel' ? 8000 : 40000) }
-      else if (s.shut && !f.away && this.set.far.auto && this.set.far.rustdesk && Date.now() >= next && tries < TUNNEL.length) { next = Date.now() + TUNNEL[tries++]; try { this.openTunnel() } catch (e) { tries = TUNNEL.length; this.alert('warn', (e as Error).message) } }
     })
     f.on('snap', x => { const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s) })
     f.on('halt', (nr, why) => this.farNo(nr, why)); f.on('why', w => this.alert('warn', w))
@@ -512,15 +503,6 @@ export class Hub {
       if (k === 'seek') this.emit('seek', v as Events['seek'])
       else if (k === 'tx') { const t = v as Events['tx']; if (!this.txNow[t.nr - 1] && (!t.on || t.text === 'Paddle')) this.emit('tx', t) }
     })
-  }
-  /** Asks RustDesk to open its tunnel window. It keeps the tunnels and the password from last time. */
-  openTunnel() {
-    const id = this.set.far.rustdesk.replace(/\s/g, '')
-    if (!/^[\w.@-]{3,60}$/.test(id)) throw new Error('Fill in the RustDesk ID of the station first')
-    // RustDesk puts itself in front. Once linked we come back, but only if you were here
-    if (this.shell?.front() ?? true) this.wasFront = Date.now()
-    const url = `rustdesk://port-forward/${id}`, [c, a] = process.platform === 'darwin' ? ['open', ['-g', url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
-    spawn(c, a, { stdio: 'ignore', detached: true }).on('error', () => this.alert('warn', 'RustDesk did not open. Open its tunnel by hand.')).unref()
   }
 
   // ---- paddle
@@ -833,7 +815,6 @@ export class Hub {
     boxSet: (k: BoxKey, v: number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.set(k, v) },
     boxScript: (k: keyof ScriptSet, v: string | number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.script(k, v) },
     boxReset: () => this.box?.reset(),
-    openTunnel: () => this.openTunnel(),
     speed: (nr: number, wpm: number) => { this.wpm = wpm; this.keyers[nr - 1]?.speed(wpm); this.boxSpeed() },
     tuneCw: (nr: number, on: boolean) => { this.keyers[nr - 1]?.tune(on); this.mark(nr, on, 'tune') },
     // a message that ends must not cut off someone who is talking

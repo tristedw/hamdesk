@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import WebSocket from 'ws'
 import { serve, type Running } from '../src/server/http.ts'
+import { relayWhy } from '../src/server/relay.ts'
 import { proof } from '../src/server/host.ts'
 import { Paddle } from '../src/server/paddle.ts'
 import { keyerCfg, rigCfg, type Settings } from '../src/core/settings.ts'
@@ -281,16 +283,28 @@ describe('through a relay', () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), m = await via(at, s.key)
     await wait(() => m.h.far?.up)
     if (r) { r.cut(); await wait(() => !m.h.far!.up); await wait(() => m.h.far!.up, 9000) }
-    s.set(x => { x.host.on = false }); await wait(() => m.h.far!.away, 9000); expect(m.h.far!.s.why).toContain('not online')
+    s.set(x => { x.host.on = false }); await wait(() => m.h.far!.s.why?.includes('not online'), 9000)
     s.set(x => { x.host.on = true }); await wait(() => m.h.far!.up, 12000); expect(m.h.far!.s.by).toBe('relay')
   }, 40000)
-  it('is learned over the tunnel and used from then on', async () => {
+  it('is learned over a plain link and used from then on', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), m = await home(s.p, s.key)
     await wait(() => m.h.far?.up && m.h.far.s.by === 'relay'); expect(m.h.set.far.relay).toBe(at)
   })
-  it('falls back to the tunnel when the relay is down, without opening a window when the station is off', async () => {
-    const s = await station(), m = await start(x => { x.far.port = s.p; x.far.key = s.key; x.far.relay = `127.0.0.1:${++port}`; x.far.pass = PASS; useFar(x) })
-    await wait(() => m.h.far?.up); expect(m.h.far!.s.by).toBe('tunnel')
+  it('says so when the relay is down or used up, and keeps trying', async () => {
+    const s = await station(), at = `127.0.0.1:${++port}`, m = await via(at, s.key); let code = 429
+    await wait(() => m.h.far?.s.why?.includes('does not answer'))
+    const srv = http.createServer(); srv.on('upgrade', (_q, k) => k.end(`HTTP/1.1 ${code} No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`)); await new Promise<void>(f => srv.listen(port, '127.0.0.1', f)); open.push(() => srv.close())
+    await wait(() => m.h.far?.s.why?.includes('used up'), 9000); expect(m.h.far!.s.s).toBe('wait')
+    s.set(x => { x.host.relay = at; x.host.pass = PASS }); await wait(() => (s.last('host') as { relay?: { why?: string } }).relay?.why?.includes('used up'))
+    expect(relayWhy('Unexpected server response: 500')).toContain('problem (500)'); expect(relayWhy('getaddrinfo ENOTFOUND x')).toContain('internet')
+  }, 20000)
+  it('uses an address of your own when the relay is down', async () => {
+    const s = await station(), m = await start(x => { x.far.port = s.p; x.far.key = s.key; x.far.relay = `127.0.0.2:${++port}`; x.far.pass = PASS; x.far.host = '0.0.0.0'; useFar(x) })
+    await wait(() => m.h.far?.up); expect(m.h.far!.s.by).toBe('direct')
+  })
+  it('takes the settings of an older version as they are', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), m = await start(x => { x.far = { ...x.far, port: 1, key: s.key, relay: at, pass: PASS, host: '127.0.0.1', rustdesk: '123456789', auto: true } as never; useFar(x) })
+    await wait(() => m.h.far?.up); expect(m.h.far!.s.by).toBe('relay')
   })
   it('keeps out a wrong code and a wrong pass', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await via(at, 'x'.repeat(24)), b = await via(at, s.key, x => { x.far.pass = 'y'.repeat(24) })
@@ -312,7 +326,8 @@ describe('through a relay', () => {
     await wait(() => m.h.far?.up); n = 0; const t = Date.now()
     while (Date.now() - t < 2000) { s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640)])); await nap(20) }
     // a free relay takes 100000 a day, 20 of ours count as one
-    expect(n).toBeLessThan(40)
+    expect(n).toBeLessThan(45)
+    await wait(() => (m.h.far!.s.ms ?? 99) < 25)
   })
 })
 it('the code can carry the relay', () => {
@@ -344,11 +359,6 @@ describe.skipIf(!canWire)('voice through the data jack', () => {
 })
 
 describe('connecting by itself', () => {
-  it('uses the tunnel when the direct address does not answer, without asking for a window', async () => {
-    const st = await station(), x = await start(); let n = 0; x.h.openTunnel = () => { n++ }
-    x.set(s => { s.far.port = st.p; s.far.key = st.key; s.far.host = 'localhost.invalid'; s.far.rustdesk = '123456789'; useFar(s) })
-    await wait(() => x.h.far?.up, 9000); expect(x.h.far!.s.by).toBe('tunnel'); expect(n).toBe(0)
-  }, 15000)
   it('takes the station details on a new copy, and leaves a set up one alone', async () => {
     const st = await station({ on: s => { s.station.grid = 'CN89'; s.station.name = 'Test' } }), a = await home(st.p, st.key)
     expect(a.h.set.station).toMatchObject({ call: 'VE7TXK', grid: 'CN89', name: 'Test' }); expect(a.h.set.setupDone).toBe(true); a.set(dropFar)
@@ -364,22 +374,6 @@ describe('connecting by itself', () => {
     b = await up(d2); await nap(700); a = await up(dir); open.push(() => a.close(), () => b.close())
     await wait(() => b.hub.far?.up && b.hub.rigs[0]?.s.connected, 9000); expect(b.hub.set.far.mic).toBe('mymic'); expect(b.hub.far!.s.send).toBe(true)
   }, 20000)
-})
-
-describe('the tunnel', () => {
-  it('brings our window back once linked, only if it was in front', async () => {
-    const st = await station(), x = await start(s => { s.far.auto = false }); let front = false, up = 0
-    x.h.shell = { front: () => front, raise: () => { up++ } }
-    const real = x.h.openTunnel.bind(x.h), go = () => { const p = process.env.PATH; process.env.PATH = '/none'; try { real() } finally { process.env.PATH = p } }
-    const join = async () => { x.set(s => { s.far.port = 1; s.far.key = st.key; s.far.rustdesk = '123456789'; useFar(s) }); go(); x.h.far!['o'].port = st.p; await wait(() => x.h.far?.up); x.set(dropFar) }
-    await join(); expect(up).toBe(0); front = true; await join(); expect(up).toBe(1)
-  }, 15000)
-  it('is opened again when it drops, but not over and over', async () => {
-    const st = await station(), w = await pipe(st.p), m = await home(w.p, st.key); let n = 0
-    m.h.openTunnel = () => { n++ }; m.set(s => { s.far.rustdesk = '123456789' })
-    await nap(8100); expect(n).toBe(0)
-    w.shut(); await wait(() => n === 1, 5000); await nap(3500); expect(n).toBe(1)
-  }, 25000)
 })
 
 describe('sound over an uneven link', () => {

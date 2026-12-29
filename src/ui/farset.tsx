@@ -20,37 +20,37 @@ function Home({ s, set }: { s: Settings; set: Set2 }) {
     if (!c) { setBad(code ? 'That is not a station code. It starts with hamdesk-' : 'Paste the code from the station first'); return }
     setBad(''); setCode(''); set(x => { x.far.port = c.port; x.far.key = c.key; x.far.relay = c.relay; x.far.pass = c.pass; useFar(x) })
   }
-  const id = <Fld l="RustDesk ID of the station" hint="HamDesk opens the tunnel by itself with this"><Txt v={f.rustdesk} ph="123 456 789" set={v => set(x => { x.far.rustdesk = v })} /></Fld>
+  const own = f.host !== '127.0.0.1'
+  const more = <details className="fs-more"><summary>I have my own tunnel or VPN</summary><div className="form"><Fld l="Address" hint={`Used when the station has no relay. Port ${f.port}, 127.0.0.1 is this computer`}><Txt v={f.host} set={v => set(x => { x.far.host = v || '127.0.0.1' })} /></Fld></div></details>
   if (!f.on) return <>
     <p>Use the radio, rotor and sound of a HamDesk on another computer. Logging, noise cancelling and decoding run here.</p>
     <ol className="fs-steps">
-      <li>On the radio computer, open this page, pick <b>Radio is here</b>, turn it on and copy the code.</li>
-      <li>If the station has no relay, open a tunnel. In RustDesk on this computer, open the menu next to the station and pick TCP tunneling. Add local port {f.port}, remote host localhost, remote port {f.port}. Leave that window open.</li>
-      <li>Paste the code here and connect.</li>
+      <li>On the radio computer, open this page and pick <b>Radio is here</b>. Turn it on, set the relay and copy the code.</li>
+      <li>Paste the code here and connect. After that both find each other on their own.</li>
     </ol>
-    <div className="form"><Fld l="Station code" w2 hint={bad || (f.key && !code ? 'Leave it empty to use the last one' : undefined)}><input value={code} spellCheck={false} autoComplete="off" onChange={e => { setCode(e.target.value); setBad('') }} onKeyDown={e => { if (e.key === 'Enter') go() }} /></Fld>{id}</div>
+    <div className="form"><Fld l="Station code" w2 hint={bad || (f.key && !code ? 'Leave it empty to use the last one' : undefined)}><input value={code} spellCheck={false} autoComplete="off" onChange={e => { setCode(e.target.value); setBad('') }} onKeyDown={e => { if (e.key === 'Enter') go() }} /></Fld></div>
     <div className="row"><button className="b main" onClick={go}>Connect to the station</button></div>
-    <p className="dim">Your own radio, sound and rotor settings are kept and come back when you disconnect.</p></>
+    <p className="dim">Your own radio, sound and rotor settings are kept and come back when you disconnect.</p>{more}</>
   return <>
-    <h3 className="row"><span className={'lamp' + (st.s === 'on' ? ' on' : ' bad')} role="status"><i />{st.s === 'on' ? `Connected${st.call ? ` to ${st.call}` : ''}${st.by === 'relay' ? ' through the relay' : st.by === 'tunnel' && (f.relay || f.host !== '127.0.0.1') ? ' through the backup tunnel' : ''}${st.ms !== undefined ? `, ${st.ms} ms there and back` : ''}` : st.why ?? 'Connecting'}</span></h3>
+    <h3 className="row"><span className={'lamp' + (st.s === 'on' ? ' on' : ' bad')} role="status"><i />{st.s === 'on' ? `Connected${st.call ? ` to ${st.call}` : ''}${st.by === 'relay' ? ' through the relay' : ''}${st.ms !== undefined ? `, ${st.ms} ms there and back` : ''}` : st.why ?? 'Connecting'}</span></h3>
     {st.s === 'on' && !st.send && <p>You can listen and tune. To transmit, allow it on the station: Remote station, Radio is here.</p>}
-    {st.s !== 'on' && <p className="dim">{f.relay ? 'HamDesk has to be running on the radio computer. This one keeps trying.' : st.shut ? `Open TCP tunneling to the station in RustDesk, local port ${f.port}, and leave the window open.` : 'A tunnel can take 10 seconds to get through. HamDesk has to be running on the radio computer.'}</p>}
-    <div className="row wrap">{st.s !== 'on' && <button className="b" disabled={!f.rustdesk} onClick={() => rpc.openTunnel().catch(fail)}>Open the tunnel</button>}<button className="b" onClick={() => set(dropFar)}>Disconnect and use my own radio</button></div>
+    {st.s !== 'on' && <p className="dim">{f.relay || own ? 'HamDesk has to be running on the radio computer.' : 'The code you used has no relay in it. Set one on the radio computer, then copy the code again.'}</p>}
+    <div className="row wrap"><button className="b" onClick={() => set(dropFar)}>Disconnect and use my own radio</button></div>
     <h3>Talking</h3>
     <div className="form"><Fld l="Microphone" hint={snd || undefined}><Pick v={f.mic} l={d.in} none="Default" set={v => set(x => { x.far.mic = v })} /></Fld><Fld l="Mic volume"><input type="range" min={0.1} max={4} step={0.1} value={f.gain} onChange={e => { const v = +e.target.value; set(x => { x.far.gain = v }) }} /></Fld><Fld l="Level"><Lvl /></Fld></div>
     <Chk l="Keep the mic open, so its meter runs and the first word is not cut off" v={f.ready} set={v => set(x => { x.far.ready = v })} />
     <Chk l="Even out my voice, so quiet words reach the radio too" v={f.even} set={v => set(x => { x.far.even = v })} />
     <h3>Link</h3>
-    <div className="form">{id}<Fld l="Paddle delay, ms" hint="Raise it if your CW breaks up"><Num v={f.buffer} set={v => set(x => { x.far.buffer = Math.min(1000, Math.max(50, v)) })} /></Fld><Fld l="Address" hint="127.0.0.1 is the RustDesk tunnel. With another address the tunnel is the backup"><Txt v={f.host} set={v => set(x => { x.far.host = v || '127.0.0.1' })} /></Fld></div>
-    <Chk l="Open the RustDesk tunnel by itself, also when it drops" v={f.auto} set={v => set(x => { x.far.auto = v })} />
-    {gaps > 0 && <p className="dim">{gaps} holes in the sound so far.</p>}</>
+    <div className="form"><Fld l="Paddle delay, ms" hint="Raise it if your CW breaks up"><Num v={f.buffer} set={v => set(x => { x.far.buffer = Math.min(1000, Math.max(50, v)) })} /></Fld></div>
+    {gaps > 0 && <p className="dim">{gaps} holes in the sound so far.</p>}
+    {more}</>
 }
 
 /** The pass is never shown again, only the address. */
 function RelaySet({ s, set }: { s: Settings; set: Set2 }) {
   const h = s.host, st = useS(x => x.host.relay), [bad, setBad] = useState(false)
   const put = (v: string) => { const r = readRelay(v); if (v === h.relay) return; setBad(!!v.trim() && !r); if (r || !v.trim()) set(x => { x.host.relay = r?.at ?? ''; x.host.pass = r?.pass ?? '' }) }
-  return <Fld l="Relay" w2 hint={bad ? 'Paste the whole line that the relay setup printed' : !h.relay ? 'Paste the line of your own relay here. No tunnel needed then' : st?.s === 'on' ? 'Connected. The other computer finds its way here by itself' : st?.why ?? 'Connecting'}><Txt v={h.relay} ph="Address and pass" set={put} /></Fld>
+  return <Fld l="Relay" w2 hint={bad ? 'Paste the whole line that the relay setup printed' : !h.relay ? 'Paste the line of your relay here. The readme on GitHub shows how to make one' : st?.s === 'on' ? 'Connected. The other computer finds its way here by itself' : st?.why ?? 'Connecting'}><Txt v={h.relay} ph="Address and pass" set={put} /></Fld>
 }
 
 /** The radio is on this computer. */
@@ -70,7 +70,7 @@ function Away({ s, set }: { s: Settings; set: Set2 }) {
         <Fld l="Port"><Num v={h.port} set={v => { if (v > 1023 && v < 65536) set(x => { x.host.port = Math.round(v) }) }} /></Fld></div>
       <div className="row wrap"><button className="b" onClick={copy}>Copy the code</button><button className="b" onClick={() => set(x => { x.host.key = '' })}>Make a new code</button></div>
       {h.send && !s.audio.voiceOut[0] && <p className="k-mult">Pick where voice plays to the radio in Sound, Voice messages. No voice goes out until then.</p>}
-      <p className="dim">{h.relay ? 'Both computers dial out to the relay and encrypt what they send. No port is open here.' : 'Only programs on this computer can reach the port, so it needs a tunnel or a relay. Nothing is open to the internet.'}</p></>}</>
+      <p className="dim">{h.relay ? 'Both computers dial out to the relay and encrypt what they send. No port is open here.' : 'Only programs on this computer can reach the port, so the other computer needs a relay to get here. Nothing is open to the internet.'}</p></>}</>
 }
 export function FarSet({ s, set }: { s: Settings; set: Set2 }) { return <><Part t="Radio is somewhere else"><Home s={s} set={set} /></Part><Part t="Radio is here"><Away s={s} set={set} /></Part></> }
 

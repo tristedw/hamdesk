@@ -3,3 +3,4 @@
 .guest { flex: 1; min-height: 0; overflow: auto; background: var(--panel); padding: 28px 32px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; } .guest h2 { font-size: 22px; font-weight: 500; }
 .gs-tx { font-size: 40px; font-weight: 600; line-height: 1.1; } .gs-tx.live { background: #b3261a; color: #fff; padding: 6px 16px; margin: -6px 0 -6px -16px; border-radius: 6px; }
 .guest dl { margin: 0; display: grid; gap: 6px; } .guest dl > div { display: grid; grid-template-columns: 90px 1fr; } .guest dt { color: var(--dim); } .guest dd { margin: 0; }
+.fs-more summary { cursor: pointer; color: var(--dim); padding: 4px 0; } .fs-more[open] summary { margin-bottom: 8px; }

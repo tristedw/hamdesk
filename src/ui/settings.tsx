@@ -228,7 +228,7 @@ function read(id: string, s: Settings): { parts: string[]; hits: Hit[] } {
     return { parts: parts.map(p => p.dataset.part!), hits }
   } catch { return { parts: [], hits: [{ page: id, part: '', label: title, in: '' }] } }
 }
-const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', paddle: 'remote cw keyer iambic pro micro arduino sidetone usb rustdesk', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', remote: 'rustdesk tunnel server away client operate from home', spots: 'cluster dx rbn' }
+const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', paddle: 'remote cw keyer iambic pro micro arduino sidetone usb', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', remote: 'relay server away client operate from home', spots: 'cluster dx rbn' }
 export function findSettings(q: string, s: Settings): Hit[] {
   const w = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (!w.length) return []

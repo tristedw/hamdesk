@@ -21,7 +21,7 @@ export interface Snap {
   radios: RadioState[]; panels: PanelState[]
   rotors: { c: RotorCfg; s: RotorState; lines: RotorLine[] }[]
 }
-export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; /** nothing listens on this computer, so the tunnel is not open */ shut?: boolean; ms?: number; call?: string; send?: boolean; /** through a tunnel on this computer, or straight to the station */ by?: 'tunnel' | 'direct' | 'relay' }
+export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; ms?: number; call?: string; send?: boolean; by?: 'direct' | 'relay' }
 export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string } }
 
 export const makeCode = (port: number, key: string, relay = '', pass = '') => `hamdesk-${port}-${key}${relay && pass ? `@${relay}/${pass}` : ''}`

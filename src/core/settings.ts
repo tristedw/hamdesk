@@ -79,12 +79,12 @@ export interface Settings {
   pile: { on: boolean; most: number; slow: number; fast: number; noise: number }
   /** hold a key to talk. key is a browser key code, limit is in seconds */
   talk: { key: string; way: 'hold' | 'toggle'; anywhere: boolean; limit: number }
-  /** voice from another computer, over a tunnel */
+  /** voice from a page on another computer */
   remoteMic: { on: boolean; port: number; key: string }
   /** let another computer run the radio here. send: it may also transmit. in: where the radio's sound comes in */
   host: { on: boolean; port: number; key: string; send: boolean; in: string; /** where both ends meet, and what lets them in */ relay: string; pass: string }
   /** the radio is at another computer. mic is here, buffer is for a paddle in ms */
-  far: { on: boolean; host: string; port: number; key: string; relay: string; pass: string; rustdesk: string; auto: boolean; mic: string; gain: number; ready: boolean; /** bring my voice to one level */ even: boolean; buffer: number; was?: Kept }
+  far: { on: boolean; host: string; port: number; key: string; relay: string; pass: string; mic: string; gain: number; ready: boolean; /** bring my voice to one level */ even: boolean; buffer: number; was?: Kept }
   /** the remote CW keyer on USB. use: its paddle keys the radio through here, sync: it follows our speed */
   paddle: { on: boolean; path: string; use: boolean; sync: boolean; tone: boolean; vol: number; script: ScriptSet }
   footswitch: { action: 'none' | 'enter' | 'ptt' | 'swap' | 'typing' | 'f1' | 'f2' | 'f3' | 'f4' | 'f11' | 'f12' | 'esc'; radio: 1 | 2 }
@@ -150,7 +150,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
   return {
     setupDone: false,
     station: { call: '', name: '', address: '', city: '', state: '', zip: '', country: '', grid: '', cqz: 0, ituz: 0, section: '', county: '', club: '', email: '', licenseYear: '', power: '100', age: '', rig: '', antenna: '' },
-    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, talk: { key: '', way: 'hold', anywhere: true, limit: 120 }, remoteMic: { on: false, port: 8453, key: '' }, host: { on: false, port: 8454, key: '', send: false, in: '', relay: '', pass: '' }, far: { on: false, host: '127.0.0.1', port: 8454, key: '', relay: '', pass: '', rustdesk: '', auto: true, mic: '', gain: 1, ready: true, even: true, buffer: 250 }, paddle: { on: false, path: '', use: true, sync: false, tone: true, vol: 40, script: { ...SCRIPT } }, footswitch: { action: 'none', radio: 1 },
+    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, talk: { key: '', way: 'hold', anywhere: true, limit: 120 }, remoteMic: { on: false, port: 8453, key: '' }, host: { on: false, port: 8454, key: '', send: false, in: '', relay: '', pass: '' }, far: { on: false, host: '127.0.0.1', port: 8454, key: '', relay: '', pass: '', mic: '', gain: 1, ready: true, even: true, buffer: 250 }, paddle: { on: false, path: '', use: true, sync: false, tone: true, vol: 40, script: { ...SCRIPT } }, footswitch: { action: 'none', radio: 1 },
     messages: msgs, opMessages: {}, perOpMessages: false, varied: [['tu', 'r', 'ee'], ['73', 'gl', 'tnx']],
     cw: { wpm: 28, step: 2, step2: 1, cut: 'TN', leadingZeros: 1, sidetone: false, sidetoneHz: 600, cqRepeat: 2.0, stopOnType: true },
     esm: { on: false, fixCall: true, partials: true, workDupes: true, spOnce: false, autosend: 0, spaceSends: false },

@@ -68,13 +68,13 @@ export function PaddleSet({ s, set }: { s: Settings; set: Set2 }) {
       <div className="pd-rows"><Slide l="Volume" v={p.vol} lo={0} hi={100} unit="%" off={!p.tone} set={n => set(x => { x.paddle.vol = n })} />{S({ k: 'P', l: 'Pitch', unit: ' Hz', step: 10 })}</div>
       <p className="dim">Volume is for this computer. It plays where headphone alerts play, in Sound.</p></>}</Part>
     <Part t="Without HamDesk">{off ? none : <>
-      <p>When HamDesk is closed or has no station, the keyer types into the window in front. With RustDesk there, the script on the radio computer keys the radio.</p>
+      <p>When HamDesk is closed or has no station, the keyer types into the window in front. With a remote desktop there, the script on the radio computer keys the radio.</p>
       {C('K', 'Type over USB')}
       {v.K === 1 && <Fld l="It types"><Seg v={v.Y ? 'raw' : 'abc'} o={[['raw', 'Dits and dahs with their timing'], ['abc', 'Letters']]} set={x => push('Y', x === 'raw' ? 1 : 0)} /></Fld>}
       {v.K === 1 && v.Y === 1 && <><h3>Script on the radio computer</h3>
         <Fld l="It sends"><Seg v={p.script.mode} o={[['r', 'As keyed'], ['w', 'Whole words'], ['l', 'Letters']]} set={x => script('mode', x)} /></Fld>
         <div className="pd-rows">{T('buffer', 'Buffer', ' ms', 50)}{T('delay', 'Letter buffer', ' dits', 1)}{T('lead', 'PTT lead', ' ms', 5)}{T('hang', 'PTT hang', ' ms', 50)}</div>
-        <p className="dim" role="status">{st.wait ? 'Goes out with the next dit you send with RustDesk in front.' : 'These are the last ones sent from here. The script does not answer back.'}</p></>}
+        <p className="dim" role="status">{st.wait ? 'Goes out with the next dit you send with the remote desktop in front.' : 'These are the last ones sent from here. The script does not answer back.'}</p></>}
       {v.K === 1 && v.Y === 0 && <>{C('A', 'Press a key to open the sending box first')}
         {v.A === 1 && <><div className="row wrap"><Fld l="Key"><input value={String.fromCharCode(v.O ?? 107)} style={{ width: 60 }} onChange={e => { const c = e.target.value.slice(-1).toLowerCase().charCodeAt(0); if (c > 32 && c < 127) push('O', c) }} /></Fld>{(['Ctrl', 'Shift', 'Alt', 'Command or Windows'] as const).map((l, i) => <Chk key={l} l={l} v={!!((v.N ?? 0) & (1 << i))} set={() => push('N', (v.N ?? 0) ^ (1 << i))} />)}</div>
           <div className="pd-rows"><Slide l="Close it after" v={(v.C ?? 15) / 10} lo={0.5} hi={10} step={0.5} unit=" s" set={n => push('C', n * 10)} /></div>{C('Z', 'Press Enter to close it')}</>}</>}
