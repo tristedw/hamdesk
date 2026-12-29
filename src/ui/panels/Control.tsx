@@ -10,14 +10,14 @@ import { Talk } from '../talk.tsx'
 
 type Tab = 'knobs' | 'mem' | 'menu'
 export default function Control() {
-  const i = useS(s => s.act), nr = useS(s => radioNr(s.act, s)), p = useS(s => s.panels[nr - 1]), kind = useS(s => s.set.rigs[nr - 1].kind), r = useS(s => radio(s.act, s)), both = useS(s => two(s)), [tab, setTab] = useState<Tab>('knobs'), [ref, { h }] = useSize<HTMLDivElement>()
+  const i = useS(s => s.act), nr = useS(s => radioNr(s.act, s)), p = useS(s => s.panels[nr - 1]), kind = useS(s => s.set.rigs[nr - 1].kind), r = useS(s => radio(s.act, s)), both = useS(s => two(s)), [tab, setTab] = useState<Tab>('knobs'), [ref, { w, h }] = useSize<HTMLDivElement>()
   useEffect(() => { const f = () => { rpc.watch(nr).catch(() => {}) }; f(); const t = setInterval(f, 4000); return () => clearInterval(t) }, [nr])
   if (kind === 'none') return <div className="p"><Void act="Set up a radio" run={() => dlg('settings', 'radio')}>Connect a radio and all its knobs show up here.</Void></div>
   const t = (tab === 'mem' && !p?.mem) || (tab === 'menu' && !p?.menu) ? 'knobs' : tab
   return <div className="p rc">
     {(p?.mem || both) && <div className="bar">{both && <b>{r.name || `Radio ${nr}`}</b>}{p?.mem && <Seg label="Show" v={t} o={[['knobs', 'Controls'], ['mem', 'Memories'], ['menu', 'Radio menu']]} set={setTab} />}<span className="grow" />{p?.menu && <Power nr={nr} on={r.connected} />}</div>}
     {!r.connected && <p className="rc-off" role="status">{r.error || 'The radio is not answering.'} <button className="plain k-qso" onClick={() => dlg('settings', 'radio')}>Check the port</button></p>}
-    <div className={'scroll pad' + (h < 560 ? ' low' : '')} ref={ref}>{t === 'knobs' ? <Knobs i={i} nr={nr} spec={p?.spec ?? []} h={h} /> : t === 'mem' ? <Memories key={nr} i={i} nr={nr} /> : <Menus key={nr} nr={nr} />}</div>
+    <div className={'scroll pad' + (h < 560 ? ' low' : '') + (w >= 1280 ? ' wide' : '')} ref={ref}>{t === 'knobs' ? <Knobs i={i} nr={nr} spec={p?.spec ?? []} w={w} h={h} /> : t === 'mem' ? <Memories key={nr} i={i} nr={nr} /> : <Menus key={nr} nr={nr} />}</div>
   </div>
 }
 function Power({ nr, on }: { nr: number; on: boolean }) {
@@ -29,12 +29,13 @@ function Sure({ text, yes, run, end }: { text: string; yes: string; run: () => v
 
 // ---- controls
 const HEAD: [CtlGroup, string][] = [['rx', 'Receive'], ['filter', 'Filter'], ['tx', 'Transmit'], ['cw', 'CW'], ['fm', 'FM'], ['dial', 'Radio']]
-function Knobs({ i, nr, spec, h }: { i: number; nr: number; spec: Ctl[]; h: number }) {
+function Knobs({ i, nr, spec, w, h }: { i: number; nr: number; spec: Ctl[]; w: number; h: number }) {
   const [at, setAt] = useView<CtlGroup>('rc.group', 'rx'), l = HEAD.map(([g, n]) => ({ g, n, c: spec.filter(x => x.g === g && !UP.has(x.id)) })).filter(x => x.c.length || x.g === 'tx'), g1 = l.find(x => x.g === at) ?? l[0]
   const box = ({ g, n, c }: typeof g1) => <Group key={g} nr={nr} title={n} list={c} first={g === 'tx' ? <Send i={i} nr={nr} /> : null} />
   // with room for it show every group, otherwise one at a time
-  return <><div className="rc-top"><Needle nr={nr} /><Vfo i={i} nr={nr} spec={spec} /></div><SeekBar i={i} nr={nr} />
-    {h > 700 || l.length < 2 ? <div className="rc-cols">{l.map(box)}</div> : <><div className="tabs" role="group" aria-label="Controls">{l.map(x => <button key={x.g} className={x === g1 ? 'on' : ''} aria-pressed={x === g1} onClick={() => setAt(x.g)}>{x.n}</button>)}</div><div className="rc-one">{box(g1)}</div></>}</>
+  const wide = w >= 1280, seek = <SeekBar i={i} nr={nr} />
+  return <><div className="rc-top"><Needle nr={nr} /><Vfo i={i} nr={nr} spec={spec} />{wide && seek}</div>{!wide && seek}
+    {h > (!wide ? 700 : l.length > 4 ? 480 : 355) || l.length < 2 ? <div className="rc-cols">{l.map(box)}</div> : <><div className="tabs" role="group" aria-label="Controls">{l.map(x => <button key={x.g} className={x === g1 ? 'on' : ''} aria-pressed={x === g1} onClick={() => setAt(x.g)}>{x.n}</button>)}</div><div className="rc-one">{box(g1)}</div></>}</>
 }
 /** these sit next to the frequency instead */
 const UP = new Set(['copy', 'ab', 'vm', 'bandup', 'banddn', 'lock'])
