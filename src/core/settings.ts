@@ -72,7 +72,7 @@ export interface Settings {
   skimmerPort: number
   udp: UdpTarget
   udpIn: boolean
-  /** all: also pass on what other Hamdesk computers log */
+  /** all: also pass on what other HamDesk computers log */
   bridge: { on: boolean; port: number; send: string; all: boolean }
   score: { on: boolean; urls: string; user: string; pass: string; minutes: number }
   net: { on: boolean; name: string; key: string; port: number; peers: string; block: 'none' | 'band' | 'bandmode' | 'any'; role: 'run' | 'mult' | 'run2'; shareSpots: boolean }

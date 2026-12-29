@@ -39,7 +39,7 @@ export function scoreXml(e: LogEngine, version: string) {
   t.byMult.forEach((n, i) => { if (!e.def.mults[i].free) L.push(`<mult band="total" mode="ALL" type="${kind(i)}">${n}</mult>`) })
   L.push(`<point band="total" mode="ALL">${t.points}</point>`)
   for (const r of e.summary()) { const b = bandInfo(r.band)?.n1 ?? r.band, m = r.mode === 'PH' ? 'PH' : r.mode === 'DG' ? 'DIG' : 'CW'; L.push(`<qso band="${b}" mode="${m}">${r.q}</qso>`, `<point band="${b}" mode="${m}">${r.p}</point>`); r.m.forEach((n, i) => { if (!e.def.mults[i].free) L.push(`<mult band="${b}" mode="${m}" type="${kind(i)}">${n}</mult>`) }) }
-  L.push('</breakdown>', `<score>${e.score_()}</score>`, `<timestamp>${ts(Date.now())}</timestamp>`, `<soft>Hamdesk</soft>`, `<version>${esc(version)}</version>`, '</dynamicresults>')
+  L.push('</breakdown>', `<score>${e.score_()}</score>`, `<timestamp>${ts(Date.now())}</timestamp>`, `<soft>HamDesk</soft>`, `<version>${esc(version)}</version>`, '</dynamicresults>')
   return L.join('\n')
 }
 

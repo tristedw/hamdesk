@@ -161,7 +161,7 @@ add('App', 'cty', 'Update the country file', '', () => { toast('Getting the coun
 add('App', 'scp', 'Update the check partial calls', '', () => { toast('Getting the call list'); rpc.updateScp().then(() => toast('Call list updated')).catch(e => toast(`Could not get it: ${e.message}`, 'error')) })
 add('App', 'pileup', 'Practice pileup on or off', '', () => pile.toggle())
 add('App', 'restart', 'Reconnect the radios', '', () => { rpc.restartRadios(); toast('Reconnecting') })
-add('App', 'folder', 'Open the Hamdesk folder', '', () => { rpc.openFolder() })
+add('App', 'folder', 'Open the HamDesk folder', '', () => { rpc.openFolder() })
 add('App', 'help', 'Keyboard shortcuts', 'Ctrl+/', () => dlg('shortcuts'))
 
 async function record(n: number) {

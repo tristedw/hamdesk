@@ -481,7 +481,7 @@ export function command(i: number, split = false): boolean {
   switch (w) {
     case 'WIPELOG': done(); dlg('wipelog'); return true
     case 'OPON': case 'OP': done(); if (a) { setCfg(x => { x.op = a }); toast(`Operator is ${a}`) } else dlg('operator'); return true
-    case 'VERSION': toast(`Hamdesk ${s.version}, country file ${s.ctyVer}, ${s.scp} calls in the check list`); return done()
+    case 'VERSION': toast(`HamDesk ${s.version}, country file ${s.ctyVer}, ${s.scp} calls in the check list`); return done()
     case 'ROVERQTH': done(); if (a) rpc.updateLog({ rover: a, countyLine: [] }); else dlg('rover'); return true
     case 'COUNTYLINE': done(); if (a) rpc.updateLog({ countyLine: a.split('/').filter(Boolean) }); else dlg('rover'); return true
     case 'BONUS': done(); if (/^\d+$/.test(a)) { rpc.updateLog({ opts: { ...s.info?.opts, bonus: +a } }); toast(`Bonus points set to ${a}`) } return true

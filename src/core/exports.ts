@@ -39,7 +39,7 @@ export function cabrillo(e: LogEngine, version: string): string {
   h('ADDRESS-POSTALCODE', s.zip)
   h('ADDRESS-COUNTRY', s.country)
   h('EMAIL', s.email)
-  H.push(`CREATED-BY: Hamdesk ${version}`)
+  H.push(`CREATED-BY: HamDesk ${version}`)
   for (const l of info.soapbox.split(/\n/)) if (l.trim()) h('SOAPBOX', l.trim())
   const fields = fieldsFor(def, e.me)
   const multi = c.transmitter === 'TWO' || c.transmitter === 'UNLIMITED' || c.operator === 'MULTI-OP'
@@ -95,7 +95,7 @@ export function adifRecord(q: Qso, e: LogEngine | null, s: Station, contest: str
 }
 
 export function adif(qsos: Qso[], e: LogEngine, version: string) {
-  return `Hamdesk export\r\n${tag('ADIF_VER', '3.1.4')}${tag('PROGRAMID', 'Hamdesk')}${tag('PROGRAMVERSION', version)}<EOH>\r\n` + qsos.map(q => adifRecord(q, e, e.station, e.def.adif)).join('\r\n') + '\r\n'
+  return `HamDesk export\r\n${tag('ADIF_VER', '3.1.4')}${tag('PROGRAMID', 'HamDesk')}${tag('PROGRAMVERSION', version)}<EOH>\r\n` + qsos.map(q => adifRecord(q, e, e.station, e.def.adif)).join('\r\n') + '\r\n'
 }
 
 export function parseAdif(txt: string): Record<string, string>[] {

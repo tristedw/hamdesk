@@ -1,4 +1,4 @@
-# Hamdesk
+# HamDesk by VE7TXK
 
 Contest logger and station control in one app, for Windows, Mac and Linux.
 Logging, radio, rotor, CW and digital in one window. Everything runs on your

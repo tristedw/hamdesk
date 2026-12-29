@@ -39,7 +39,7 @@ export function parseHistory(txt: string): { rows: CallHist[]; contests: string[
 
 export function writeHistory(rows: CallHist[]) {
   const used = DEF.filter(k => k === 'Call' || rows.some(r => r.f[k]))
-  return ['# Call history from Hamdesk', '!!Order!!,' + used.join(','), ...rows.sort((a, b) => a.call.localeCompare(b.call)).map(r => used.map(k => (k === 'Call' ? r.call : (r.f[k] ?? '').replace(/[,;]/g, ' '))).join(','))].join('\r\n') + '\r\n'
+  return ['# Call history from HamDesk', '!!Order!!,' + used.join(','), ...rows.sort((a, b) => a.call.localeCompare(b.call)).map(r => used.map(k => (k === 'Call' ? r.call : (r.f[k] ?? '').replace(/[,;]/g, ' '))).join(','))].join('\r\n') + '\r\n'
 }
 
 export function reverseLookup(rows: CallHist[], text: string, startOnly = false, max = 100) {

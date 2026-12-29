@@ -165,7 +165,7 @@ export class Hub {
     this.claims.delete(`${this.eng?.def.nrPerBand ? q.band : '*'}|${q.nrS}`)
     if (q.log === this.cur?.id) { this.eng?.put(q); this.emit('qso', q) }
     this.net?.all({ t: 'qso', q }, from)
-    if (this.set.bridge.on && this.set.bridge.send && !old && !q.deleted && this.eng && q.log === this.cur?.id && (!from || (from !== EXT && this.set.bridge.all))) udpSend(this.set.bridge.send, `<ADIF_VER:5>3.1.4\r\n<PROGRAMID:7>Hamdesk\r\n<EOH>\r\n${adifRecord(q, this.eng, this.eng.station, this.eng.def.adif)}\r\n`)
+    if (this.set.bridge.on && this.set.bridge.send && !old && !q.deleted && this.eng && q.log === this.cur?.id && (!from || (from !== EXT && this.set.bridge.all))) udpSend(this.set.bridge.send, `<ADIF_VER:5>3.1.4\r\n<PROGRAMID:7>HamDesk\r\n<EOH>\r\n${adifRecord(q, this.eng, this.eng.station, this.eng.def.adif)}\r\n`)
     const u = this.set.udp
     if (u.on && this.eng && q.log === this.cur?.id && !from) udpSend(u.contact, q.deleted ? deleteXml(q) : contactXml(old ? 'contactreplace' : 'contactinfo', q, this.eng, old))
   }
@@ -340,14 +340,15 @@ export class Hub {
     if (why) return { ok: false, why }
     this.ui.active = nr
     this.side(nr)
-    this.mark(nr, true, text)
     const k = this.keyers[nr - 1]
+    if (k && !k.ok) return { ok: false, why: 'The CW port is not open. Another program may have it.' }
+    this.mark(nr, true, text)
     let ok = true
     const r = this.rigs[nr - 1]
     if (k) ok = await k.send(text)
     else if (this.set.rigs[nr - 1].kind === 'sim' || !r) { const id = ++this.simId; const { cwMs } = await import('./keyer.ts'); const end = Date.now() + cwMs(text, this.wpm); while (Date.now() < end && id === this.simId) await new Promise(f => setTimeout(f, 25)); ok = id === this.simId }
     else { this.mark(nr, false); return { ok: false, why: 'Pick how CW is sent in Settings, CW' } }
-    if (ok) this.mark(nr, false)
+    if (ok || (k && !k.ok)) this.mark(nr, false)
     return { ok }
   }
   private simId = 0
@@ -500,7 +501,7 @@ export class Hub {
     } catch (e) { this.alert('error', 'Backup failed: ' + (e as Error).message); return '' }
   }
 
-  private async grab(url: string) { const r = await fetch(url, { signal: AbortSignal.timeout(60000), headers: { 'User-Agent': 'Hamdesk' } }); if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`); return Buffer.from(await r.arrayBuffer()) }
+  private async grab(url: string) { const r = await fetch(url, { signal: AbortSignal.timeout(60000), headers: { 'User-Agent': 'HamDesk' } }); if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`); return Buffer.from(await r.arrayBuffer()) }
 
   /** Everything the window may ask for. */
   api = {
@@ -587,7 +588,7 @@ export class Hub {
     menuRead: async (nr: number, l: number[]) => { const r = this.rig(nr), out: Record<number, string> = {}; for (const n of l) { if (!r.s.connected) throw new Error('Lost the radio'); const v = await r.readMenu(n); if (v !== null) out[n] = v } return out },
     menuWrite: (nr: number, n: number, raw: string) => { const m = MENU450.find(x => x.n === n); if (!m || m.ro || !/^[+-]?\d+$/.test(raw)) throw new Error('That item can only be changed on the radio'); return this.rig(nr).writeMenu(n, raw) },
     power: (nr: number, on: boolean) => this.rig(nr).power(on),
-    /** Looks for the radio by asking for its id at each speed. Hamdesk lets go of its own ports first. */
+    /** Looks for the radio by asking for its id at each speed. HamDesk lets go of its own ports first. */
     findRadio: async (nr: number, path: string) => {
       this.rigs[nr - 1]?.close(); this.rigs[nr - 1] = null
       try { return await findRadio(path ? [path] : (await listPorts()).map(p => p.path), !!path) } finally { this.applyRigs() }

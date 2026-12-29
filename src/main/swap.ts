@@ -42,7 +42,7 @@ export async function runJob(file: string) {
   const j = JSON.parse(fs.readFileSync(file, 'utf8')) as Job, at = (n: string) => path.join(j.work, n)
   let error = ''
   for (let i = 0; alive(j.pid) && i < 240; i++) await nap(250)
-  if (alive(j.pid)) error = 'Hamdesk was still open'
+  if (alive(j.pid)) error = 'HamDesk was still open'
   else try { await swap(j.dir, j.items) } catch (e) { error = (e as Error).message }
   fs.writeFileSync(at('result.json'), JSON.stringify({ version: j.version, error }))
   const open = j.open || fs.existsSync(at('open'))

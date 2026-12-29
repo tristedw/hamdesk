@@ -34,7 +34,7 @@ export function parseMc(txt: string): MsgSet {
 }
 export function writeMc(s: MsgSet) {
   const line = (x: Msg, i: number) => `F${i + 1} ${x.label.replace(/&/g, '&&')},${x.text}`
-  return ['# Hamdesk messages', '# Run', ...s.run.map(line), '# Search and pounce', ...s.sp.map(line)].join('\r\n') + '\r\n'
+  return ['# HamDesk messages', '# Run', ...s.run.map(line), '# Search and pounce', ...s.sp.map(line)].join('\r\n') + '\r\n'
 }
 
 export interface MsgCtx {

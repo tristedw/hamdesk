@@ -69,7 +69,7 @@ export class Updater {
       if (!newer(version, this.o.version)) return this.set({ s: 'current' })
       const info = { version, notes: (rel.body ?? '').slice(0, 20000), url: rel.html_url }
       if (this.pend?.version === version) return this.set(this.pend.tries >= 2 ? { s: 'manual', ...info, text: 'It would not go in by itself.' } : { s: 'ready', ...info })
-      if (!this.canWrite()) return this.set({ s: 'manual', ...info, text: this.dir.includes('/AppTranslocation/') || this.dir.startsWith('/Volumes/') ? 'Move Hamdesk to your Applications folder and it can update itself.' : 'Hamdesk may not change files in the folder it is in.' })
+      if (!this.canWrite()) return this.set({ s: 'manual', ...info, text: this.dir.includes('/AppTranslocation/') || this.dir.startsWith('/Volumes/') ? 'Move HamDesk to your Applications folder and it can update itself.' : 'Hamdesk may not change files in the folder it is in.' })
       if (!this.o.auto() && !ask) return this.set({ s: 'found', ...info })
       await this.get(rel, info)
     } catch (e) {
@@ -109,7 +109,7 @@ export class Updater {
     this.rm('get.zip')
     const top = fs.readdirSync(this.at('new'))
     const root = top.length === 1 ? path.join(this.at('new'), top[0]) : this.at('new')
-    if (!fs.existsSync(this.exeIn(root))) throw new Error('The download has no Hamdesk in it')
+    if (!fs.existsSync(this.exeIn(root))) throw new Error('The download has no HamDesk in it')
     if (this.mac) {
       // not signed with an Apple account, so give it a local signature or an Apple chip will not start it
       const app = path.join(root, 'Hamdesk.app'), run = promisify(execFile)

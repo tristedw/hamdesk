@@ -12,11 +12,11 @@ export function useUpdateNews() {
   const u = useS(s => s.update), ready = useS(s => s.ready), said = useRef('')
   useEffect(() => {
     if (!ready) return
-    if (u.done && !said.current.includes('done')) { said.current += 'done'; toast(`Hamdesk is now ${u.done}`) }
+    if (u.done && !said.current.includes('done')) { said.current += 'done'; toast(`HamDesk is now ${u.done}`) }
     const k = `${u.s} ${u.version}`
     if (said.current.includes(k)) return
-    if (u.s === 'ready') toast(get().set.update.auto ? `Hamdesk ${u.version} goes in when you close the app` : `Hamdesk ${u.version} is ready`, 'info', { label: 'Restart now', run: restart })
-    else if (u.s === 'found' || u.s === 'manual') toast(`Hamdesk ${u.version} is out`, 'info', { label: 'Take a look', run: open })
+    if (u.s === 'ready') toast(get().set.update.auto ? `HamDesk ${u.version} goes in when you close the app` : `HamDesk ${u.version} is ready`, 'info', { label: 'Restart now', run: restart })
+    else if (u.s === 'found' || u.s === 'manual') toast(`HamDesk ${u.version} is out`, 'info', { label: 'Take a look', run: open })
     else return
     said.current += k
   }, [u, ready])
@@ -33,17 +33,17 @@ const plain = (t: string) => t.replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, ''
 
 export function Updates({ s, set }: { s: Settings; set: (f: (s: Settings) => void) => void }) {
   const u = useS(x => x.update), v = useS(x => x.version), check = () => { rpc.checkUpdate().catch(fail) }
-  if (u.s === 'off') return <p>You have Hamdesk {v}. This copy cannot update itself.</p>
+  if (u.s === 'off') return <p>You have HamDesk {v} by VE7TXK. This copy cannot update itself.</p>
   const busy = u.s === 'checking' || u.s === 'getting'
-  const line = { idle: '', checking: 'Looking for a new version', current: u.text ?? 'This is the newest version', found: `Hamdesk ${u.version} is out`, getting: `Getting Hamdesk ${u.version}`, ready: `Hamdesk ${u.version} is ready. ${s.update.auto ? 'It goes in when you close the app.' : 'It goes in when you restart from here.'}`, manual: `Hamdesk ${u.version} is out. ${u.text ?? ''}`, error: `Could not check. ${u.text ?? ''}` }[u.s]
+  const line = { idle: '', checking: 'Looking for a new version', current: u.text ?? 'This is the newest version', found: `HamDesk ${u.version} is out`, getting: `Getting HamDesk ${u.version}`, ready: `HamDesk ${u.version} is ready. ${s.update.auto ? 'It goes in when you close the app.' : 'It goes in when you restart from here.'}`, manual: `HamDesk ${u.version} is out. ${u.text ?? ''}`, error: `Could not check. ${u.text ?? ''}` }[u.s]
   return <>
-    <p>You have Hamdesk {v}.</p>
+    <p>You have HamDesk {v} by VE7TXK.</p>
     <div className="row wrap" role="status"><span>{line}</span>{u.s === 'getting' && <><progress max={100} value={u.pct} aria-label="Download" /><span className="dim">{u.pct}%</span></>}</div>
     <div className="row wrap">
       {u.s === 'ready' ? <button className="b main" onClick={restart}>Restart now</button> : u.s === 'found' ? <button className="b main" onClick={check}>Get {u.version}</button> : u.s === 'manual' ? <a className="b main" href={u.url} target="_blank" rel="noreferrer">Open the download page</a> : <button className="b" disabled={busy} onClick={check}>Check now</button>}
     </div>
     <Chk l="Get and install new versions by itself" v={s.update.auto} set={x => { set(c => { c.update.auto = x }) }} />
-    <p className="dim">Hamdesk looks for a new version each time it starts. Your logs stay where they are, and a backup is made first.</p>
+    <p className="dim">HamDesk looks for a new version each time it starts. Your logs stay where they are, and a backup is made first.</p>
     {u.notes && <><h3>New in {u.version}</h3><p className="sel notes">{plain(u.notes)}</p></>}
   </>
 }
