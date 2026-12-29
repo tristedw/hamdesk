@@ -2,6 +2,7 @@ import * as ort from 'onnxruntime-web/wasm'
 import { Chain, BLOCK, type ChainSet } from '../core/noise/chain.ts'
 import { CwFilter } from '../core/noise/cw.ts'
 import { checkSet, Model, type Filter, type ModelInfo, type ModelSet } from '../core/noise/model.ts'
+import { Plain, hasSimd } from '../core/noise/plain.ts'
 import { Pick, type Kind } from '../core/noise/pick.ts'
 
 export interface Loaded { updated: string; own: boolean; ssb: string; cw: string; early: boolean; ear: boolean; problem: string }
@@ -11,6 +12,7 @@ export type FromWorker = { t: 'loaded'; m: Loaded } | { t: 'mode'; k: Kind } | {
 const say = (m: FromWorker, x: Transferable[] = []) => (postMessage as (m: unknown, t: Transferable[]) => void)(m, x)
 ort.env.wasm.numThreads = 1
 ort.env.logLevel = 'error'
+const simd = hasSimd()
 
 type Got = { base: string; set: ModelSet; bytes: Partial<Record<'ssb' | 'cw' | 'detector', Uint8Array>> }
 async function fetchSet(base: string): Promise<ModelSet | null> { const r = await fetch(base + 'model.json').catch(() => null); if (!r?.ok) return null; return checkSet(await r.json()) }
@@ -35,14 +37,14 @@ async function find(): Promise<{ got: Got | null; problem: string }> {
   try { if (app) return { got: await fetchAll('/d/noise/app/', app), problem } } catch (e) { problem = (e as Error).message }
   return { got: null, problem: problem || 'The voice model is missing from this copy of HamDesk' }
 }
-const open = async (g: Got, k: 'ssb' | 'cw' | 'detector') => { const i = g.set.models[k] as ModelInfo; const m = new Model(ort, await ort.InferenceSession.create(g.bytes[k]!, { executionProviders: ['wasm'], intraOpNumThreads: 1 }), i); await m.run(new Float32Array(i.hop), new Float32Array(4096)); m.reset(); return m }
+const open = async (g: Got, k: 'ssb' | 'cw' | 'detector') => { const i = g.set.models[k] as ModelInfo; const m = simd ? new Model(ort, await ort.InferenceSession.create(g.bytes[k]!, { executionProviders: ['wasm'], intraOpNumThreads: 1 }), i) : new Plain(g.bytes[k]!, i); await m.run(new Float32Array(i.hop), new Float32Array(4096)); m.reset(); return m }
 
 let found: ReturnType<typeof find> | undefined
 async function build(set: ChainSet, tell = false) {
   let { got, problem } = await (found ??= find())
   const get = async (k: 'ssb' | 'cw' | 'detector') => { if (!got?.bytes[k]) return null; try { return await open(got, k) } catch (e) { problem ||= (e as Error).message; return null } }
   const ssb = await get('ssb'), cw: Filter = (await get('cw')) ?? new CwFilter(), ear = await get('detector')
-  if (tell) say({ t: 'loaded', m: { updated: got?.set.updated ?? '', own: got?.base === '/d/noise/own/', ssb: ssb?.name ?? '', cw: cw instanceof Model ? cw.name : '', early: !!ssb && !ssb.info.passed, ear: !!ear, problem } })
+  if (tell) say({ t: 'loaded', m: { updated: got?.set.updated ?? '', own: got?.base === '/d/noise/own/', ssb: ssb?.name ?? '', cw: cw instanceof CwFilter ? '' : cw.name, early: !!ssb && !ssb.info.passed, ear: !!ear, problem } })
   return new Chain(set, { ssb, cw }, ear ? { f: ear, pick: new Pick(ear.info.decision) } : undefined)
 }
 

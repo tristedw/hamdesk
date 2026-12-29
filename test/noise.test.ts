@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import * as ort from 'onnxruntime-web/wasm'
 import { Chain, type ChainSet } from '../src/core/noise/chain.ts'
 import { CwFilter } from '../src/core/noise/cw.ts'
+import { Plain, hasSimd } from '../src/core/noise/plain.ts'
 import { checkSet, Model, type ModelInfo } from '../src/core/noise/model.ts'
 import { kindOf, Pick } from '../src/core/noise/pick.ts'
 import { intoRadio, type Dev } from '../src/core/noise/route.ts'
@@ -34,6 +35,19 @@ describe('noise canceller', () => {
       let worst = 0
       for (let i = 0, o = 0; i + m.hop <= x.length; i += m.hop, o += n) { await m.run(x.subarray(i, i + m.hop), y); for (let j = 0; j < n; j++) worst = Math.max(worst, Math.abs(y[j] - want[o + j])) }
       expect(worst).toBeLessThan(1e-4)
+    }
+  })
+  it('runs the models the same on processors without SSE4.1', () => {
+    expect(hasSimd()).toBe(true)
+    for (const [k, a, b] of [['ssb', 'ssb-in', 'ssb-out'], ['detector', 'ear-in', 'ear-out']] as const) {
+      const i = info.models[k] as ModelInfo, m = new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i), x = f32(`test/noise/${a}.f32`), want = f32(`test/noise/${b}.f32`), n = k === 'ssb' ? m.hop : 3, y = new Float32Array(n)
+      // twice, a reset has to clear all it remembers
+      for (let go = 0; go < 2; go++) {
+        let worst = 0
+        m.reset()
+        for (let i = 0, o = 0; i + m.hop <= x.length; i += m.hop, o += n) { m.run(x.subarray(i, i + m.hop), y); for (let j = 0; j < n; j++) worst = Math.max(worst, Math.abs(y[j] - want[o + j])) }
+        expect(worst).toBeLessThan(1e-5)
+      }
     }
   })
   it('cleans CW without a model, loud or weak, one signal or two', () => {
