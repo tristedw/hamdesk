@@ -8,7 +8,6 @@ import { isCall } from '../../core/call.ts'
 import { parseDecode } from '../../core/wsjt.ts'
 import { bandOf } from '../../core/bands.ts'
 import { line, openings, peak } from '../../core/fft.ts'
-import { CwRx } from '../../core/cwdec.ts'
 import { digiKind, digiRetune, digiStart, digiStop, pskF, rx } from '../digi.ts'
 import { fields } from '../logic.ts'
 import * as au from '../audio.ts'
@@ -142,17 +141,6 @@ export function grab(i: number, w: string) {
   L.focus(i, 'call')
 }
 const Words = ({ t, i }: { t: string; i: number }) => <>{t.split(/(\s+)/).map((w, k) => { if (!w.trim()) return w; const c = w.toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9/]+$/g, ''); const call = isCall(c); return <span key={k} className={call ? 'k-' + L.spotKind({ call: c, band: bandAt(i), mode: modeAt(i) }) : ''} style={{ cursor: 'pointer', fontWeight: call ? 600 : undefined }} onClick={() => grab(i, w)}>{w}</span> })}</>
-
-export function CwRead() {
-  const [on2, setOn] = useState(false), [t, setT] = useState(''), a = useS(s => s.set.audio), rxr = useRef<CwRx | null>(null), tp = useRef<au.Tap | null>(null), act = useS(s => s.act), [wpm, setWpm] = useState(0), cv = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (!on2) return; let dead = false; au.tap(a.cwIn === 'off' ? '' : a.cwIn, 12000, a.cwChannel === 'left' ? 1 : a.cwChannel === 'right' ? 2 : 0, b => { const s = rxr.current?.feed(b); if (s) setT(o => (o + s).slice(-3000)) }).then(x => { if (dead) return x.close(); tp.current = x; rxr.current = new CwRx(get().set.audio.cwPitch, x.sr, get().wpm[0]) }).catch(e => { setOn(false); toast(`Could not listen: ${(e as Error).message}`, 'error') }); const iv = setInterval(() => { setWpm(rxr.current?.wpm ?? 0); draw() }, 100); return () => { dead = true; clearInterval(iv); tp.current?.close(); tp.current = null; rxr.current = null } }, [on2, a.cwIn, a.cwChannel])
-  useEffect(() => { if (rxr.current) rxr.current.pitch = a.cwPitch }, [a.cwPitch])
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight }, [t])
-  const draw = () => { const c = cv.current?.getContext('2d'), x = tp.current; if (!c || !x) return; const d = new Uint8Array(x.an.frequencyBinCount); x.an.getByteFrequencyData(d); const W = c.canvas.width, H = c.canvas.height, m = 1500 / (x.sr / 2) * d.length; c.fillStyle = css('--well'); c.fillRect(0, 0, W, H); c.fillStyle = '#2f7f8c'; for (let i = 0; i < W; i++) { const v = (d[Math.floor((i / W) * m)] / 255) * H; c.fillRect(i, H - v, 1, v) } c.fillStyle = '#cf2f20'; c.fillRect((get().set.audio.cwPitch / 1500) * W - 1, 0, 2, H) }
-  return <div className="p"><div className="bar"><button className={'b sm' + (on2 ? ' on' : ' main')} onClick={() => setOn(!on2)}>{on2 ? 'Stop' : 'Listen'}</button><label className="row">Pitch<input type="number" min={200} max={1400} step={10} style={{ width: 70 }} value={a.cwPitch} onChange={e => { const v = +e.target.value; if (v) setCfg(s => { s.audio.cwPitch = v }) }} /></label>{on2 && <span className="dim">about {wpm} wpm</span>}<span className="grow" /><button className="b sm" onClick={() => setT('')}>Clear</button><button className="b sm" onClick={() => dlg('settings', 'audio')}>Input</button></div>
-    {on2 && <canvas ref={cv} width={460} height={40} style={{ width: '100%', height: 40, cursor: 'crosshair' }} title="Click a signal to copy it" onClick={e => { const r = e.currentTarget.getBoundingClientRect(), v = Math.round(((e.clientX - r.left) / r.width) * 150) * 10; setCfg(s => { s.audio.cwPitch = v }) }} />}
-    <div className="term" ref={box} style={{ fontSize: 16 }}>{t ? <Words t={t} i={act} /> : <p className="dim" style={{ fontSize: 13 }}>Feed receiver audio into the computer, press Listen, then click a word to use it.</p>}</div></div>
-}
 
 export function Keys() {
   const act = useS(s => s.act), [t, setT] = useState(''), g = useS(s => grpAt(s.act, s)), q = useRef(''), tm = useRef<ReturnType<typeof setTimeout>>(undefined), sending = useS(s => s.sending), [live, setLive] = useState(true)
