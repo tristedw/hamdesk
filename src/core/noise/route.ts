@@ -4,9 +4,17 @@ export interface NoiseSet {
   on: boolean
   /** off lets the sound through as it is */
   filter: boolean
-  mode: 'auto' | 'ssb' | 'cw'; strength: number; notch: boolean; in: string; ch: 'both' | 'left' | 'right'; out: string; volume: number; mute: boolean; muteTx: boolean
+  mode: 'auto' | 'ssb' | 'cw'; strength: number; notch: boolean; in: string; inName: string; ch: 'both' | 'left' | 'right'; out: string; outName: string; volume: number; mute: boolean; muteTx: boolean
 }
-export const noiseDefaults = (): NoiseSet => ({ on: false, filter: true, mode: 'auto', strength: 0.85, notch: true, in: '', ch: 'both', out: '', volume: 50, mute: false, muteTx: false })
+export const noiseDefaults = (): NoiseSet => ({ on: false, filter: true, mode: 'auto', strength: 0.85, notch: true, in: '', inName: '', ch: 'both', out: '', outName: '', volume: 50, mute: false, muteTx: false })
+
+/** Device ids can change under us, names mostly do not. Gives back the id to use, '' when the device is not there. */
+export function findDev(id: string, name: string, kind: string, devs: Dev[]): string {
+  const l = devs.filter(d => d.kind === kind && d.deviceId !== 'default' && d.deviceId !== 'communications')
+  if (l.some(d => d.deviceId === id)) return id
+  const same = name ? l.filter(d => d.label === name) : []
+  return same.length === 1 ? same[0].deviceId : ''
+}
 
 const RADIO = /usb audio codec|scu-?17|signalink|digirig|rigblaster|microham|\b(icom|yaesu|kenwood|elecraft)\b|\bftdx|\bft-?\d{3}|\bic-?\d{3,4}/i
 /** True when sound sent there would end up in the radio and could go on the air. */

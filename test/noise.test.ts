@@ -9,7 +9,7 @@ import { CwFilter } from '../src/core/noise/cw.ts'
 import { Plain, hasSimd } from '../src/core/noise/plain.ts'
 import { checkSet, Model, type ModelInfo } from '../src/core/noise/model.ts'
 import { kindOf, Pick } from '../src/core/noise/pick.ts'
-import { intoRadio, type Dev } from '../src/core/noise/route.ts'
+import { findDev, intoRadio, type Dev } from '../src/core/noise/route.ts'
 import { keying } from '../src/core/cwdec.ts'
 import { serve } from '../src/server/http.ts'
 
@@ -99,6 +99,14 @@ describe('noise canceller', () => {
     expect(intoRadio('', linux, [])).toBe(true)
     expect(intoRadio('s', linux, [])).toBe(false)
     expect(intoRadio('', linux.slice(0, 2), [])).toBe(false)
+  })
+  it('finds a sound device again when its id has changed', () => {
+    const d = (deviceId: string, label: string): Dev => ({ deviceId, label, groupId: '', kind: 'audiooutput' }), l = [d('default', 'Default'), d('n1', 'Speakers'), d('n2', 'Headset'), d('n3', 'Headset')]
+    expect(findDev('n2', 'Speakers', 'audiooutput', l)).toBe('n2')
+    expect(findDev('old', 'Speakers', 'audiooutput', l)).toBe('n1')
+    // two alike or no name: no guessing
+    expect(findDev('old', 'Headset', 'audiooutput', l)).toBe('')
+    expect(findDev('old', '', 'audiooutput', l)).toBe('')
   })
   it('turns down model files it does not know', () => {
     expect(() => checkSet({ format: 2, models: {} })).toThrow(/newer HamDesk/)

@@ -1,7 +1,7 @@
 // Runs the noise canceller. It lives outside the panels, so it keeps going whatever is on screen.
 import { create } from 'zustand'
 import { get, modeAt, setCfg, toast, useS } from './store.ts'
-import { gainOf, intoRadio, type Dev, type NoiseSet } from '../core/noise/route.ts'
+import { findDev, gainOf, intoRadio, type Dev, type NoiseSet } from '../core/noise/route.ts'
 import { kindOf, type Kind } from '../core/noise/pick.ts'
 import type { ChainSet } from '../core/noise/chain.ts'
 import type { FromWorker, Loaded, ToWorker } from './noise.worker.ts'
@@ -59,13 +59,19 @@ function sync() {
 export function noiseStart() { useS.subscribe((a, b) => { if (a.ready !== b.ready || a.set !== b.set || a.radios !== b.radios || a.act !== b.act || a.en !== b.en || a.tx !== b.tx) sync() }); useNoise.subscribe((a, b) => { if (a.original !== b.original) sync() }); navigator.mediaDevices?.addEventListener('devicechange', () => { clearTimeout(retry); retry = setTimeout(changed, 700) }); sync() }
 
 function shut() {
-  turn++
+  turn++; clearTimeout(later)
   if (ctx) post({ t: 'close' })
   st?.getTracks().forEach(t => { t.onended = null; t.stop() }); st = null; node = null
   ctx?.close().catch(() => {}); ctx = null; wait = 0
 }
 function stop() { shut(); up({ state: 'off', problem: null, why: '', active: false, vin: 0, vout: 0, whistles: [], gaps: 0 }) }
-function broke(problem: Problem, why = '') { shut(); up({ state: 'error', problem, why, active: false, vin: 0, vout: 0, whistles: [] }) }
+let later: ReturnType<typeof setTimeout>, tries = 0
+function broke(problem: Problem, why = '') {
+  shut()
+  // sound cards can be slow to show up after a boot or an update, keep looking for them
+  if (problem === 'nomic' || problem === 'out' || problem === 'lost') later = setTimeout(() => { if (cfg().on) start(true) }, Math.min(30000, 2000 * 1.5 ** tries++))
+  up({ state: 'error', problem, why, active: false, vin: 0, vout: 0, whistles: [] })
+}
 /** Something was plugged in or pulled out. */
 async function changed() {
   if (!cfg().on) return
@@ -75,10 +81,15 @@ async function changed() {
 }
 const radioOuts = () => { const a = get().set.audio; return [...a.voiceOut, ...a.digiOut] }
 
-async function start() {
+async function start(quiet = false) {
   shut()
   const me = turn, n = cfg(), dev = n.in || get().set.audio.recIn
-  up({ state: 'starting', problem: null, why: '', gaps: 0 })
+  if (!quiet) { tries = 0; up({ state: 'starting', problem: null, why: '', gaps: 0 }) }
+  const there: Dev[] = await navigator.mediaDevices.enumerateDevices()
+  if (me !== turn) return
+  const fresh = { in: dev && findDev(dev, n.inName, 'audioinput', there), out: n.out && findDev(n.out, n.outName, 'audiooutput', there) }
+  // same device under a new id. Saving it starts again with that one
+  if ((fresh.in && fresh.in !== dev) || (fresh.out && fresh.out !== n.out)) return setNoise({ ...(fresh.in && fresh.in !== dev ? { in: fresh.in } : {}), ...(fresh.out && fresh.out !== n.out ? { out: fresh.out } : {}) })
   let s: MediaStream
   try { s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: dev ? { exact: dev } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } }) }
   catch (e) { if (me === turn) broke((e as Error).name === 'NotAllowedError' ? 'mic' : 'nomic', (e as Error).message); return }
@@ -105,7 +116,10 @@ async function start() {
   c.createMediaStreamSource(s).connect(w).connect(c.destination)
   s.getAudioTracks()[0].onended = () => broke('lost')
   const d = devs.find(x => x.kind === 'audiooutput' && x.deviceId === (n.out || 'default'))
-  up({ state: 'on', input: s.getAudioTracks()[0].label, output: (d?.label ?? '').replace(/^Default - /, '') })
+  const inName = dev ? devs.find(x => x.kind === 'audioinput' && x.deviceId === dev)?.label ?? '' : '', outName = n.out ? d?.label ?? '' : ''
+  if (inName !== n.inName || outName !== n.outName) setNoise({ inName, outName })
+  tries = 0
+  up({ state: 'on', problem: null, why: '', input: s.getAudioTracks()[0].label, output: (d?.label ?? '').replace(/^Default - /, '') })
   was = ''; sync()
 }
 export const again = () => { if (cfg().on) start(); else setNoise({ on: true }) }
