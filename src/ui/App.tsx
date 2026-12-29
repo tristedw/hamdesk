@@ -1,0 +1,86 @@
+import { Component, lazy, Suspense, useEffect, useRef, type FunctionComponent, type ReactNode } from 'react'
+import { DockviewReact, type IDockviewPanelProps, type IDockviewPanelHeaderProps } from 'dockview-react'
+import { ExternalLink, Search, X } from 'lucide-react'
+import { dlg, drop, get, useS } from './store.ts'
+import { onKey, pretty, actions, keysOf } from './actions.ts'
+import { panels } from './layout.ts'
+import { Dials } from './dial.tsx'
+import { D, Menu, menu, n0, utc } from './bits.tsx'
+import { pad3 } from '../core/rotor.ts'
+import { rates } from '../core/stats.ts'
+import { focus } from './logic.ts'
+import { qsoRec } from './audio.ts'
+import Entry from './panels/Entry.tsx'
+import Log from './panels/Log.tsx'
+import Bandmap from './panels/Bandmap.tsx'
+import Control from './panels/Control.tsx'
+import * as P from './panels/info.tsx'
+import * as Q from './panels/more.tsx'
+import { Dialogs } from './dialogs.tsx'
+import { UpdateLamp, useUpdateNews } from './update.tsx'
+const MapPanel = lazy(() => import('./panels/Map.tsx'))
+const RotorPanel = lazy(() => import('./panels/Rotor.tsx').then(m => ({ default: m.RotorPanel })))
+
+const views: Record<string, () => ReactNode> = {
+  entry: () => <Entry i={0} />, entry2: () => <Entry i={1} />, bandmap: () => <Bandmap i={0} />, bandmap2: () => <Bandmap i={1} />, log: () => <Log />, control: () => <Control />, check: () => <P.Check />, needed: () => <P.Needed />, mults: () => <P.Mults />, move: () => <P.Move />, map: () => <Suspense fallback={null}><MapPanel /></Suspense>, rate: () => <P.Rate />, score: () => <P.Score />, stats: () => <P.Stats />, dupes: () => <P.Dupes />,
+  cluster: () => <Q.Cluster />, team: () => <Q.Team />, skeds: () => <Q.Skeds />, spectrum: () => <Q.Spectrum />, cwread: () => <Q.CwRead />, keyboard: () => <Q.Keys />, digi: () => <Q.Digi />, wsjt: () => <Q.Wsjt />, rotor: () => <Suspense fallback={null}><RotorPanel /></Suspense>,
+}
+class Guard extends Component<{ children: ReactNode; name: string }, { e: Error | null }> {
+  state = { e: null as Error | null }
+  static getDerivedStateFromError(e: Error) { return { e } }
+  render() { return this.state.e ? <div className="p"><div className="void"><p>This panel stopped: {this.state.e.message}</p><button className="b main" onClick={() => this.setState({ e: null })}>Open it again</button></div></div> : this.props.children }
+}
+const seen = new WeakSet<Window>()
+const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.addEventListener('keydown', onKey, true) } }
+/** Popped out windows need the shortcuts and the theme too. */
+function Host({ id }: { id: string }) {
+  const r = useRef<HTMLDivElement>(null)
+  useEffect(() => { const t = setInterval(() => { const d = r.current?.ownerDocument; if (!d) return; keys(d.defaultView); if (d !== document) { const h = document.documentElement; d.documentElement.dataset.theme = h.dataset.theme; d.documentElement.dataset.density = h.dataset.density; d.body.style.background = 'var(--bg)'; d.body.classList.add('dv-pop') } }, 400); return () => clearInterval(t) }, [])
+  return <div ref={r} style={{ height: '100%' }}><Guard name={id}>{views[id]?.() ?? null}</Guard></div>
+}
+const comps: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(Object.keys(views).map(id => [id, () => <Host id={id} />]))
+const Tab = (p: IDockviewPanelHeaderProps) => <div className="tab" onContextMenu={e => menu(e, [{ l: 'Open in its own window', run: () => panels.popout(p.api.id) }, { l: 'Close', run: () => p.api.close() }])}>{p.api.title}<button aria-label={`Open ${p.api.title} in its own window`} title="Open in its own window" onPointerDown={e => e.stopPropagation()} onClick={() => panels.popout(p.api.id)}><ExternalLink size={12} /></button><button aria-label={`Close ${p.api.title}`} title="Close" onPointerDown={e => e.stopPropagation()} onClick={() => p.api.close()}><X size={13} /></button></div>
+
+export function App() {
+  const ready = useS(s => s.ready), up = useS(s => s.up), look = useS(s => s.set.look), done = useS(s => s.set.setupDone), rec = useS(s => s.set.audio.recordQsos)
+  useEffect(() => {
+    const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const h = document.documentElement; h.dataset.theme = look.theme === 'auto' ? (m.matches ? 'dark' : 'light') : look.theme; h.dataset.density = look.density; h.style.fontSize = ''; document.body.style.zoom = String(look.scale); for (const [k, v] of Object.entries(look.colors)) h.style.setProperty('--' + k, v || null) }
+    f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f)
+  }, [look])
+  useEffect(() => keys(window), [])
+  useEffect(() => { if (ready) qsoRec(rec).catch(() => {}) }, [ready, rec])
+  useEffect(() => { if (ready && !done && !get().dlg) dlg('setup') }, [ready, done])
+  useUpdateNews()
+  if (!ready) return <div className="void" style={{ paddingTop: '40vh', maxWidth: 'none' }}>{up ? 'Opening your logs' : 'Starting'}</div>
+  return <div className="app">
+    <Top /><Dials />
+    <div className="dock"><DockviewReact className="dv" components={comps} defaultTabComponent={Tab} onReady={e => panels.bind(e.api)} /></div>
+    <Dialogs /><Menu /><Toasts />
+    {!up && <div className="offline" role="alert">Lost touch with the logger. Trying again.</div>}
+  </div>
+}
+function Toasts() { const t = useS(s => s.toasts); return <div className="toasts" aria-live="polite">{t.map(x => <div key={x.id} className={'toast ' + x.level}><span className="sel">{x.text}</span>{x.act && <button onClick={() => { x.act!.run(); drop(x.id) }}>{x.act.label}</button>}<button aria-label="Dismiss" onClick={() => drop(x.id)}><X size={14} /></button></div>)}</div> }
+
+const Lamp = ({ on, bad, l, t, go }: { on: boolean; bad?: boolean; l: string; t: string; go: () => void }) => <button className={'lamp' + (bad ? ' bad' : on ? ' on' : '')} title={t} onClick={go}><i />{l}</button>
+function Top() {
+  const info = useS(s => s.info), eng = useS(s => s.eng), rev = useS(s => s.rev), tick = useS(s => s.tick), radios = useS(s => s.radios), nodes = useS(s => s.nodes), peers = useS(s => s.peers), set = useS(s => s.set), ws = useS(s => s.ws), ls = useS(s => s.lastScore), rot = useS(s => s.rotor), tx = useS(s => s.tx)
+  const now = Date.now(), r = eng ? rates(eng.qsos, now) : null, t = eng?.totals(), nr = set.so === 'SO2R' ? 2 : 1, k = keysOf(actions.find(a => a.id === 'palette')!)[0]
+  return <header className="top">
+    <button className="plain contest cut" title="Logs and contest setup" onClick={e => menu({ clientX: e.currentTarget.getBoundingClientRect().left, clientY: 40, preventDefault: () => {} }, [{ l: 'Start a new log', run: () => dlg('newlog') }, { l: 'Open another log', run: () => dlg('logs') }, ...(info ? [{ l: 'Edit this entry', run: () => dlg('newlog', 'edit') }, { l: 'Export', run: () => dlg('export') }] : []), { l: 'Import', run: () => dlg('import') }])}>{info?.name ?? 'No log open'}</button>
+    {eng && t && r && <><span className="stat"><b>{n0(eng.score_())}</b> <span className="dim">points</span></span><span className="stat"><b>{n0(t.qsos)}</b> <span className="dim">contacts</span></span>{t.mults > 0 && <span className="stat opt"><b>{n0(t.mults)}</b> <span className="dim">mults</span></span>}<span className="stat opt"><b>{r.last60}</b> <span className="dim">last hour</span></span></>}
+    <span className="grow" />
+    <div className="lamps">
+      <UpdateLamp />
+      {tx.nr > 0 && <span className="lamp tx cut" style={{ maxWidth: 190 }}><i />{tx.text}</span>}
+      {set.rigs.slice(0, nr).map((c, i) => c.kind !== 'none' && <Lamp key={i} on={!!radios[i]?.connected} bad={!radios[i]?.connected} l={nr > 1 ? `Radio ${i + 1}` : 'Radio'} t={radios[i]?.connected ? `${c.name} is connected` : radios[i]?.error || 'The radio is not answering'} go={() => dlg('settings', 'radio')} />)}
+      {set.rigs[0].kind === 'none' && <Lamp on={false} l="No radio" t="Set up a radio" go={() => dlg('settings', 'radio')} />}
+      {set.rotors.map(c => c.kind !== 'none' && <Lamp key={c.id} on={rot[c.id] !== undefined} bad={rot[c.id] === undefined} l={`${c.name} ${rot[c.id] === undefined ? '' : pad3(rot[c.id])}`} t={rot[c.id] === undefined ? `${c.name} is not answering` : `${c.name} points at ${rot[c.id]}`} go={() => panels.open('rotor')} />)}
+      {set.clusters.some(c => c.on) && <Lamp on={nodes.some(n => n.up)} bad={!nodes.some(n => n.up)} l="Cluster" t={nodes.map(n => `${n.name}: ${n.up ? 'connected' : n.error || 'trying'}`).join('\n')} go={() => panels.open('cluster')} />}
+      {set.net.on && <Lamp on={peers.some(p => p.up)} l={`Team ${peers.filter(p => p.up).length}`} t="Other stations" go={() => panels.open('team')} />}
+      {set.wsjt.on && <Lamp on={Object.values(ws).some(w => now - w.at < 60000)} l="WSJT-X" t="WSJT-X link" go={() => panels.open('wsjt')} />}
+      {set.score.on && <Lamp on={!!ls?.ok} bad={ls ? !ls.ok : false} l="Score post" t={ls?.text ?? 'Nothing posted yet'} go={() => dlg('settings', 'share')} />}
+    </div>
+    <button className="find" onClick={() => dlg('palette')}><Search size={14} /><span className="opt">Find anything</span><kbd>{pretty(k ?? '')}</kbd></button>
+    <button className="plain clock" title="UTC" onClick={() => { dlg('settings', 'look'); focus }}><D v={utc(now, true)} />{set.look.clock === 'both' && <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} here</span>}</button>
+  </header>
+}
