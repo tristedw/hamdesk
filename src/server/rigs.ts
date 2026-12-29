@@ -168,7 +168,9 @@ interface Meters { po?: number; alc?: number; swr?: number }
 abstract class AsciiRig extends Rig {
   private txt = ''
   protected gap = 0
+  /** questions in a row without an answer, and how often the port was opened again for it */
   private late = 0
+  private tries = 0
   protected q = new Queue(b => { this.link?.write(b as string) })
   constructor(nr: number, c: RigCfg, public x: string) { super(nr, c); this.attach(serialOrTcp(c)) }
   /** Sends changes. One string can hold several commands. */
@@ -191,18 +193,19 @@ abstract class AsciiRig extends Rig {
     this.query(this.sAsk).then(m => { if (m !== null) this.emit('meter', { s: line(this.S, +m) }) })
     for (let i = 0; i < (this.cfg.port.baud < 9600 ? 1 : 2); i++) { const d = this.nextCtl(); if (d) this.query(d.ask as string).then(m => { if (m !== null) this.gotCtl(d, m); else if (this.s.connected) this.noCtl(d) }) }
   }
-  protected ask(s: string) { this.q.add({ out: s, wait: this.cfg.port.baud < 9600 ? 500 : 250, miss: () => { this.late++ } }) }
+  protected ask(s: string) { this.q.add({ out: s, wait: this.cfg.port.baud < 9600 ? 500 : 250, miss: () => { if (++this.late < 20) return; this.late = 0; if (this.talking && this.tries++ < 10) this.link?.redo() } }) }
+  private answered() { this.late = this.tries = 0; this.q.done() }
   protected onData(d: Buffer) {
     this.txt += d.toString('latin1')
     for (let i = this.txt.indexOf(';'); i >= 0; i = this.txt.indexOf(';')) {
       const m = this.txt.slice(0, i).trim(); this.txt = this.txt.slice(i + 1)
       const j = this.q.cur
-      if (/[?EO]$/.test(m) && m.length < 3) { this.heard(); if (j?.got) { this.q.done(); j.got(null) } else if (j?.wait) { this.refused(j.out as string); this.q.done() } continue }
+      if (/[?EO]$/.test(m) && m.length < 3) { this.heard(); if (j?.got) { this.answered(); j.got(null) } else if (j?.wait) { this.refused(j.out as string); this.answered() } continue }
       if (!m) continue
       this.heard()
       this.msg(m)
-      if (j?.got) { if (m.startsWith((j.out as string).slice(0, -1))) { this.q.done(); j.got(m) } }
-      else if (j?.wait && m.startsWith((j.out as string).slice(0, 2))) this.q.done()
+      if (j?.got) { if (m.startsWith((j.out as string).slice(0, -1))) { this.answered(); j.got(m) } }
+      else if (j?.wait && m.startsWith((j.out as string).slice(0, 2))) this.answered()
     }
     if (this.txt.length > 4000) this.txt = ''
     this.push()

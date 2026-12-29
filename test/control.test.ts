@@ -37,6 +37,18 @@ describe('control helpers', () => {
 })
 
 describe.skipIf(!canWire)('FT-450D panel', () => {
+  it.concurrent('opens the port again when the radio talks but never answers', async () => {
+    const gear = new Fake450(); let deaf = true
+    const w = await wire(d => deaf ? [] : gear.feed(d)), t = setInterval(() => w.send('SM0050;'), 200)
+    const c = { ...rigCfg(1), kind: 'yaesu' as const, model: 'Yaesu FT-450D', poll: 60 }
+    c.port = { ...c.port, path: w.path, baud: 38400 }
+    const m = RIGS.find(r => r.name === c.model)!, rig = makeRig(1, { ...c, kind: m.kind }, m.x)!
+    const errs: string[] = []; rig.on('state', s => { if (s.error) errs.push(s.error) })
+    expect(await until(() => errs.some(e => /stuck/.test(e)), 12000)).toBe(true)
+    deaf = false; clearInterval(t)
+    expect(await until(() => rig.s.connected && rig.s.freqA === gear.s.A, 8000)).toBe(true)
+    rig.close(); await w.close()
+  }, 25000)
   it.concurrent('reads and sets every control', async () => {
     const { rig, gear, stop } = await start()
     const l = FT450.filter(d => d.ask)

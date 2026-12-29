@@ -101,6 +101,8 @@ export abstract class Rig extends EventEmitter<{ state: [RadioState]; scope: [Sc
   protected patience = 6000
   /** call this for every valid answer */
   protected heard() { this.seen = Date.now(); if (!this.s.connected) { this.s.connected = true; this.s.error = undefined } }
+  /** the radio said something just now */
+  protected get talking() { return Date.now() - this.seen < 2500 }
   protected onOpen() {}
   protected onData(_d: Buffer) {}
   protected every(ms: number, f: () => void) { clearInterval(this.timer); this.timer = setInterval(f, ms) }

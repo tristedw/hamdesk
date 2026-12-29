@@ -56,7 +56,7 @@ export class Link extends EventEmitter<{ data: [Buffer]; open: []; close: [strin
   private isUp() { if (this.up || this.dead) return; this.up = true; this.emit('open') }
   private down(why: string) {
     const was = this.up
-    this.up = false
+    this.up = false; clearTimeout(this.wait); this.wait = undefined
     if (this.dead) return
     if (was || !this.timer) this.emit('close', why)
     this.so?.destroy()
@@ -64,7 +64,16 @@ export class Link extends EventEmitter<{ data: [Buffer]; open: []; close: [strin
     this.so = this.sp = undefined
     if (!this.timer) this.timer = setTimeout(() => { this.timer = undefined; this.open() }, 3000)
   }
-  write(d: Uint8Array | string) { if (!this.up) return false; const b = typeof d === 'string' ? Buffer.from(d, 'latin1') : Buffer.from(d); return this.so ? this.so.write(b) : this.sp?.write(b) ?? false }
+  write(d: Uint8Array | string) { if (!this.up) return false; const b = typeof d === 'string' ? Buffer.from(d, 'latin1') : Buffer.from(d); return this.so ? this.so.write(b) : this.sp ? this.send(b) : false }
+  /** Closes the port and opens it again a bit later. */
+  redo() { if (this.up) this.down('The port got stuck, opening it again') }
+  private wait?: NodeJS.Timeout
+  /** A virtual port whose other end was not open yet can hang on the first write for good. Opening it again helps. */
+  private send(b: Buffer) {
+    const p = this.sp!
+    this.wait ??= setTimeout(() => { this.wait = undefined; if (this.sp === p) this.redo() }, 4000)
+    return p.write(b, () => { if (this.sp === p && !p.writableLength) { clearTimeout(this.wait); this.wait = undefined } })
+  }
   line(which: 'DTR' | 'RTS', on: boolean) { this.lines(which === 'DTR' ? { dtr: on } : { rts: on }) }
   /** Moves the lines given and leaves the other one alone. The driver sets both on every call. */
   lines(o: { dtr?: boolean; rts?: boolean }) { this.now = { ...this.now, ...o }; this.again = true; this.push() }
@@ -83,7 +92,7 @@ export class Link extends EventEmitter<{ data: [Buffer]; open: []; close: [strin
     this.poll = setInterval(() => this.sp?.isOpen && this.sp.get((e, s) => { if (e || !s) return; const k = `${s.cts}${s.dsr}`; if (last && k !== last) this.emit('lines', { cts: !!s.cts, dsr: !!s.dsr }); last = k }), ms)
   }
   close() {
-    this.dead = true; this.up = false; clearTimeout(this.timer); clearInterval(this.poll); this.so?.destroy()
+    this.dead = true; this.up = false; clearTimeout(this.timer); clearInterval(this.poll); clearTimeout(this.wait); this.so?.destroy()
     const p = this.sp
     if (p?.isOpen) holdExit(new Promise<void>(f => { let one = false; const end = () => { if (one) return; one = true; p.close(() => f()) }; setTimeout(end, 400); p.drain(end) }))
     this.removeAllListeners()
