@@ -266,12 +266,17 @@ My [remote CW keyer](https://github.com/tristedw/remote-cw-keyer) is a small Ard
 your paddle into. Its page shows how to build and flash it.
 
 1. Plug it into the computer you sit at.
-2. Settings, Paddle keyer, tick **I have a paddle keyer on USB** and pick its **Port**.
-3. Tick **The paddle keys the radio through HamDesk**.
-4. Send something. The speed, sidetone and paddle settings are on the same page.
+2. Settings, Remote CW keyer, tick **Use my remote CW keyer**. HamDesk finds the port by itself,
+   now and each time you plug it in.
+3. Set the paddle to **Practice, nothing goes out** and send something to try the sidetone.
+4. Set it to **Keys the radio** when you are ready.
+
+Speed, sidetone, paddle and typing settings are all on that page, and every firmware version
+works. You don't need the bridge or its web page any more. If it still runs, HamDesk says so
+and can turn it off, because both would read the same port.
 
 It works with a remote station, or with a radio right there that is keyed by a serial port
-line. If your CW breaks up on the way, raise **Paddle delay, ms** in Settings, Remote station.
+line. If your CW breaks up on the way, raise **Paddle delay** on the same page.
 
 ## Updates
 

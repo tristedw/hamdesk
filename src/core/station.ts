@@ -128,7 +128,7 @@ export type BoxVals = Partial<Record<BoxKey, number>>
 export interface ScriptSet { mode: 'r' | 'w' | 'l'; buffer: number; delay: number; lead: number; hang: number }
 export const SCRIPT: ScriptSet = { mode: 'r', buffer: 300, delay: 20, lead: 30, hang: 900 }
 export const SCRIPT_RANGE = { buffer: [100, 1500], delay: [4, 40], lead: [0, 200], hang: [100, 3000] } as const
-export interface PaddleState { s: 'off' | 'wait' | 'on'; why?: string; v: BoxVals; fw: number; /** bytes waiting to be typed to the script */ wait: number; /** its paddle keys the radio through HamDesk */ takes: boolean }
+export interface PaddleState { s: 'off' | 'wait' | 'on'; why?: string; v: BoxVals; fw: number; /** bytes waiting to be typed to the script */ wait: number; /** its paddle comes to HamDesk instead of being typed */ takes: boolean; port?: string; /** its old web page runs on this computer */ old?: boolean }
 
 /** Splits what the keyer sends: reports in a frame, key down and up, and the letters it reads. */
 export class BoxReader {

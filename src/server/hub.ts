@@ -35,7 +35,7 @@ import { Host } from './host.ts'
 import { isOwn, RelayPost } from './relay.ts'
 import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
 import { Paddle, canPaddle } from './paddle.ts'
-import { PaddleBox } from './paddlebox.ts'
+import { PaddleBox, oldPageOff, type BoxOpts } from './paddlebox.ts'
 import { RX, fitFar, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
@@ -44,7 +44,7 @@ import { makeFsk, type Fsk } from './fsk.ts'
 import { ClusterNode, SpotBook } from './cluster.ts'
 import { Net, type NetMsg } from './net.ts'
 import { Fldigi, Otrsp, RigServer, WsjtPort, udpSend } from './aux.ts'
-import { Link, listPorts } from './link.ts'
+import { Link, listPorts, pads } from './link.ts'
 import type { Rotor } from './rotor/base.ts'
 import { RotorShare, makeRotor } from './rotor/drivers.ts'
 import type { RotorAct } from '../core/rotor.ts'
@@ -122,6 +122,7 @@ export class Hub {
     this.timers.push(setInterval(() => this.spots.sweep(this.set.filter.minutes), 20000))
     this.timers.push(setInterval(() => this.radioUdp(true), 10000))
     this.timers.push(setInterval(() => this.netState(), 2000))
+    this.timers.push(setInterval(() => this.boxHint(), 10000))
     this.timers.push(setInterval(() => this.scoreTick(), 15000))
     this.timers.push(setInterval(() => this.autoBackup(), 30 * 60000))
   }
@@ -509,20 +510,35 @@ export class Hub {
   private box: PaddleBox | null = null
   private boxUp = false
   private boxSaid = 0
+  private boxGone = false
+  /** tests put their own ports here */
+  boxOpts: BoxOpts = {}
+  /** Tells once that a board like the keyer was plugged in. Opening it unasked could key a radio on somebody else's board. */
+  private async boxHint() {
+    if (this.set.paddle.on || this.store.get('padTold')) return
+    const used = this.portsUsed(), l = await (this.boxOpts.list ?? pads)().catch(() => [])
+    if (this.set.paddle.on || !l.some(p => !used.has(p))) return
+    this.store.set('padTold', true); this.alert('info', 'A board like the remote CW keyer is plugged in. Turn it on in Settings, Remote CW keyer.')
+  }
+  private portsUsed() { return new Set([...JSON.stringify({ ...this.set, paddle: 0 }).matchAll(/"path":("(?:[^"\\]|\\.)*")/g)].map(m => JSON.parse(m[1]) as string).filter(Boolean)) }
   private applyPaddle() {
     this.box?.close(); this.box = null; this.boxUp = false
     const c = this.set.paddle
     this.emit('paddle', NOBOX)
-    if (!c.on || !c.path) return
-    const b = this.box = new PaddleBox(c.path)
-    b.on('state', s => { const was = this.boxUp; this.boxUp = s.s === 'on'; this.emit('paddle', s); if (this.boxUp && !was) { this.boxAim(); this.boxSpeed() } })
+    this.boxGone = false
+    if (!c.on) return
+    const b = this.box = new PaddleBox(c.path, { taken: () => this.portsUsed(), ...this.boxOpts })
+    b.on('state', s => { const was = this.boxUp; this.boxUp = s.s === 'on'; this.emit('paddle', s)
+      if (this.boxUp && !was) { this.boxAim(); this.boxSpeed(); if (this.boxGone) this.alert('info', 'The CW keyer is connected again'); this.boxGone = false }
+      if (was && !this.boxUp) { this.boxGone = true; this.alert('warn', s.why ?? 'The CW keyer was unplugged') }
+    })
     b.on('key', d => this.emit('padKey', d)); b.on('text', t => this.emit('padText', t))
     b.on('el', e => { try { this.padEl(this.ui.active, e) } catch (x) { if (Date.now() - this.boxSaid > 4000) { this.boxSaid = Date.now(); this.alert('warn', (x as Error).message) } } })
   }
   /** The paddle is only ours while it can reach a radio. Otherwise the keyer types, so keying through a remote desktop still works. */
-  private boxAim() { this.box?.take(this.set.paddle.use && !this.host?.guest && (this.set.far.on ? !!this.far?.up && !!this.far.s.send : canPaddle(this.keyers[0]))) }
+  private boxAim() { this.box?.take(this.set.paddle.practice || this.set.paddle.use && !this.host?.guest && (this.set.far.on ? !!this.far?.up && !!this.far.s.send : canPaddle(this.keyers[0]))) }
   private boxSpeed() { if (this.set.paddle.sync && this.box?.s.s === 'on' && this.wpm >= 5 && this.wpm <= 50 && this.box.s.v.W !== this.wpm) this.box.set('W', this.wpm, false) }
-  private padEl(nr: number, e: El) { if (!this.host?.guest) this.paddle(nr, e, this.set.far.on ? this.set.far.buffer : 40) }
+  private padEl(nr: number, e: El) { if (!this.set.paddle.practice && !this.host?.guest) this.paddle(nr, e, this.set.far.on ? this.set.far.buffer : 40) }
   private paddles: (Paddle | null)[] = [null, null]
   private paddle(nr: number, e: El, lead: number) {
     const k = this.keyers[nr - 1]
@@ -815,6 +831,7 @@ export class Hub {
     boxSet: (k: BoxKey, v: number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.set(k, v) },
     boxScript: (k: keyof ScriptSet, v: string | number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.script(k, v) },
     boxReset: () => this.box?.reset(),
+    boxOldOff: () => oldPageOff(this.boxOpts.page),
     speed: (nr: number, wpm: number) => { this.wpm = wpm; this.keyers[nr - 1]?.speed(wpm); this.boxSpeed() },
     tuneCw: (nr: number, on: boolean) => { this.keyers[nr - 1]?.tune(on); this.mark(nr, on, 'tune') },
     // a message that ends must not cut off someone who is talking

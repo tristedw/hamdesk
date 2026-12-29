@@ -209,7 +209,7 @@ function Plan({ s, set }: { s: Settings; set: Set2 }) {
 type Page = (p: { s: Settings; set: Set2 }) => React.ReactNode
 /** Pages in groups, by what you would be doing when you need them. */
 const PAGES: [string, [string, string, Page][]][] = [
-  ['Station', [['station', 'Call and address', Station], ['radio', 'Radio', Radio], ['cw', 'CW', Cw], ['paddle', 'Paddle keyer', PaddleSet], ['audio', 'Sound', Audio], ['rotors', 'Rotors and antennas', Rotors]]],
+  ['Station', [['station', 'Call and address', Station], ['radio', 'Radio', Radio], ['cw', 'CW', Cw], ['paddle', 'Remote CW keyer', PaddleSet], ['audio', 'Sound', Audio], ['rotors', 'Rotors and antennas', Rotors]]],
   ['Operating', [['enter', 'Enter key and logging', Enter2], ['digi', 'Digital', Digi], ['spots', 'Spots', Spots], ['keys', 'Shortcuts', KeysPage]]],
   ['This app', [['look', 'Looks and screens', LookPage], ['access', 'Accessibility', Ease], ['files', 'Files and data', Files], ['updates', 'Updates', Updates]]],
   ['Other computers', [['remote', 'Remote station', FarSet], ['team', 'Team network', Team], ['share', 'Scores and programs', Share]]],
@@ -228,7 +228,7 @@ function read(id: string, s: Settings): { parts: string[]; hits: Hit[] } {
     return { parts: parts.map(p => p.dataset.part!), hits }
   } catch { return { parts: [], hits: [{ page: id, part: '', label: title, in: '' }] } }
 }
-const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', paddle: 'remote cw keyer iambic pro micro arduino sidetone usb', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', remote: 'relay server away client operate from home', spots: 'cluster dx rbn' }
+const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', paddle: 'paddle remote cw keyer practice iambic pro micro arduino sidetone usb', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', remote: 'relay server away client operate from home', spots: 'cluster dx rbn' }
 export function findSettings(q: string, s: Settings): Hit[] {
   const w = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (!w.length) return []

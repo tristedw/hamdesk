@@ -107,6 +107,9 @@ const allNames = () => new Promise<{ path: string; name: string }[]>(ok => { if 
 /** Pro Micro and Leonardo boards, what the paddle keyer runs on. */
 export const isPad = (v = '', p = '') => /^(2341|2a03):[08]03[67]$|^1b4f:(92|f1)0[0-9a-f]$/i.test(`${v}:${p}`)
 
+/** Ports of those boards that are plugged in. */
+export const pads = async () => (await (await import('serialport')).SerialPort.list()).filter(p => isPad(p.vendorId, p.productId)).map(p => p.path)
+
 export async function listPorts(): Promise<{ path: string; name: string; pad?: boolean }[]> {
   const [l, more] = await Promise.all([
     import('serialport').then(({ SerialPort }) => SerialPort.list()).then(l => l.map(p => ({ path: p.path, name: [p.manufacturer, (p as { friendlyName?: string }).friendlyName].filter(Boolean).join(' '), ...(isPad(p.vendorId, p.productId) ? { pad: true } : {}) })), () => []),

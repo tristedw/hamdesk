@@ -221,9 +221,65 @@ describe('paddle keyer on USB', () => {
     st.set(s => { s.host.send = true }); await wait(() => b.host)
     m.set(s => { s.paddle.use = false }); await wait(() => !b.host)
   })
+  const old = async () => {
+    const o = { on: true, stuck: false, asked: '', port: ++port }
+    const s = http.createServer((q, a) => { let t = ''; q.on('data', d => { t += d }); q.on('end', () => { if (q.method === 'POST') { o.asked = q.url + t; if (!o.stuck) o.on = false } a.end(o.on || q.method === 'POST' ? JSON.stringify({ connected: true, keyer: { wpm: 28 }, bridge: {}, login: true }) : 'gone') }) })
+    await new Promise<void>(f => s.listen(o.port, '127.0.0.1', f)); open.push(() => { s.close() }); return o
+  }
+  const hunt = async (list: () => string[], page = 1, f: (s: Settings) => void = () => {}) => { const x = await start(); x.h.boxOpts = { list: async () => list(), page, every: 150 }; x.set(s => { s.paddle.on = true; f(s) }); return x }
+  it.runIf(canWire)('finds the keyer by itself, also when it comes back somewhere else', async () => {
+    const a = await plug(), b = await plug(), seen: string[] = [], x = await hunt(() => seen)
+    await wait(() => String(x.last('paddle').why).includes('Plug in the keyer'))
+    seen.push(a.path); await wait(() => x.last('paddle').s === 'on'); expect(x.last('paddle').port).toBe(a.path)
+    seen.length = 0; await a.close(); await wait(() => x.last('paddle').s === 'wait'); expect(x.last('alert')).toMatchObject({ level: 'warn' })
+    seen.push(b.path); await wait(() => x.last('paddle').s === 'on'); expect(x.last('paddle').port).toBe(b.path)
+    await wait(() => x.last('alert').level === 'info')
+  })
+  it.runIf(canWire)('passes over a board that is not the keyer, and ports in use for something else', async () => {
+    const no = await plug(), mine = await plug(), yes = await plug(); no.quiet = true
+    const x = await hunt(() => [mine.path, no.path, yes.path], 1, s => { s.keyers[1].port.path = mine.path })
+    await wait(() => x.last('paddle').s === 'on', 9000); expect(x.last('paddle').port).toBe(yes.path); expect(mine.got).toEqual([])
+  }, 12000)
+  it.runIf(canWire)('stays off a board nobody turned on, and tells about it once', async () => {
+    const b = await plug(), x = await start(); x.h.boxOpts = { list: async () => [b.path] }
+    await x.h['boxHint'](); await x.h['boxHint'](); expect(x.seen.filter(e => e[0] === 'alert').length).toBe(1); await nap(200); expect(b.got).toEqual([])
+  })
+  it.runIf(canWire)('leaves the port to the old web page, and turns that off', async () => {
+    const o = await old(), b = await plug(), x = await hunt(() => [b.path], o.port)
+    await wait(() => x.last('paddle').old); expect(x.last('paddle').s).toBe('wait'); expect(b.got).toEqual([])
+    expect(await x.h.api.boxOldOff()).toBe(true); expect(o.asked).toBe('/api/login{"on":false}')
+    await wait(() => x.last('paddle').s === 'on'); expect(x.last('paddle').old).toBeUndefined()
+    o.on = o.stuck = true; await wait(() => x.last('paddle').old); expect(x.last('paddle').s).toBe('wait'); expect(await x.h.api.boxOldOff()).toBe(false)
+  }, 15000)
+  it.runIf(canWire).each([[2, 7], [3, 10], [4, 15], [5, 16]])('works with firmware %i', async (fw, n) => {
+    const heard: [number, object][] = [], b = await paddleBox(fw); open.push(() => b.close())
+    const x = await hunt(() => [b.path]); await wait(() => x.last('paddle').s === 'on')
+    expect(x.last('paddle').fw).toBe(fw); expect(Object.keys(x.last('paddle').v as object).length).toBe(n)
+    x.h.keyers[0] = lined(heard) as never; x.h.api.mode(1, 'CW'); x.h['boxAim'](); await wait(() => x.last('paddle').takes)
+    await b.send('.-', 'A'); await wait(() => heard.filter(k => 'dtr' in k[1]).length === 4); await wait(() => x.last('padText') as unknown === 'A')
+    x.h.api.boxSet('P', 500); await wait(() => b.saved.P === 500)
+    if (fw < 5) { expect(() => x.h.api.boxSet('Y', 1)).toThrow('older'); expect(() => x.h.api.boxScript('lead', 20)).toThrow('older') }
+    if (fw < 4) expect(() => x.h.api.boxReset()).toThrow('older')
+  })
+  it.runIf(canWire)('works with the two oldest ones, that never answer', async () => {
+    for (const fw of [1, 0]) {
+      const heard: [number, object][] = [], b = await paddleBox(fw), x = await hunt(() => [b.path])
+      await wait(() => String(x.last('paddle').why).includes('Press the paddle')); await b.send('.', 'E'); await wait(() => x.last('paddle').s === 'on')
+      expect(x.last('paddle').fw).toBe(fw); await wait(() => x.last('padText') as unknown === 'E'); await wait(() => b.got.at(-1) === (fw ? 'W28' : 'W20'))
+      x.h.keyers[0] = lined(heard) as never; x.h.api.mode(1, 'CW'); x.h['boxAim'](); await b.send('-', 'T'); await nap(250)
+      expect(x.last('paddle').takes).toBe(fw === 1); expect(heard.filter(k => 'dtr' in k[1]).length).toBe(fw ? 2 : 0)
+      x.set(s => { s.paddle.on = false }); await b.close()
+    }
+  }, 20000)
+  it.runIf(canWire)('practice only makes the tone', async () => {
+    const heard: [number, object][] = [], b = await plug(), x = await hunt(() => [b.path], 1, s => { s.paddle.practice = true })
+    x.h.keyers[0] = lined(heard) as never; x.h.api.mode(1, 'CW'); await wait(() => b.host); await b.send('.-', 'A'); await nap(200)
+    expect(heard).toEqual([]); expect(x.seen.filter(e => e[0] === 'padKey').length).toBe(4); expect(x.last('padText')).toBe('A')
+    x.set(s => { s.paddle.practice = false }); await wait(() => b.host); await b.send('.', 'E'); await wait(() => heard.length)
+  })
   it.runIf(canWire)('says so when something else is on the port', async () => {
     const b = await plug(); b.quiet = true
-    const x = await start(s => { s.paddle.on = true; s.paddle.path = b.path }); await wait(() => String(x.last('paddle')?.why).includes('like the keyer'), 6000)
+    const x = await start(s => { s.paddle.on = true; s.paddle.path = b.path }); await wait(() => String(x.last('paddle')?.why).includes('Nothing answers'), 6000)
     b.quiet = false; await wait(() => x.last('paddle').s === 'on')
   })
 })
