@@ -196,6 +196,17 @@ export function combo(e: KeyboardEvent) {
   const sh = e.shiftKey && (k.length > 1 || /^[A-Z\d]$/.test(k) && (e.ctrlKey || e.altKey))
   return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', sh && 'Shift', k].filter(Boolean).join('+')
 }
+let held = false
+/** The talk key. A hold ends when the key goes up or the window loses focus. */
+export function onTalk(e: KeyboardEvent) {
+  const t = get().set.talk
+  if (!t.key || e.code !== t.key) return
+  e.preventDefault(); e.stopImmediatePropagation()
+  const down = e.type === 'keydown'
+  if (down === held) return
+  held = down; rpc.talkKey(down).catch(fail)
+}
+export function talkOff() { if (!held) return; held = false; if (get().set.talk.way === 'hold') rpc.talkKey(false).catch(() => {}) }
 export function onKey(e: KeyboardEvent) {
   if (e.isComposing) return
   const c = combo(e)

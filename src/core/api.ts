@@ -46,6 +46,8 @@ export interface Events {
   data: { cty?: string; scp?: number }
   score: { ok: boolean; text: string; ts: number }
   foot: { down: boolean }
+  /** someone started talking, stop anything the window is playing */
+  hush: { nr: number }
   tune: { nr: number; freq: number }
   panel: PanelState
   meter: Meter

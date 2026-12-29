@@ -265,9 +265,9 @@ function sent(j: Job) {
     else if (s.cqRepeat) { clearTimeout(rep); rep = setTimeout(() => { const n = get(); if (n.cqRepeat && !n.sending && n.en[j.i].run && !n.en[j.i].call) sendKeys(j.i, [1]) }, s.set.cw.cqRepeat * 1000) }
   }
 }
-export function stop(all = true) {
+export function stop(all = true, radio = true) {
   epoch++; queue.length = 0; clearTimeout(rep); busy = false
-  au.stopAudio(); pile.hush(); rpc.stop().catch(() => {})
+  au.stopAudio(); pile.hush(); if (radio) rpc.stop().catch(() => {})
   put({ sending: null, ...(all ? { cqRepeat: false, dueling: false } : {}) })
 }
 
@@ -584,4 +584,5 @@ export function follow() {
     if (k !== last && s.up) { last = k; rpc.ui(u).catch(() => {}) }
   })
 }
+hooks.hush = () => stop(false, false)
 hooks.foot = d => { const f = get().set.footswitch, i = get().set.so === 'SO2R' ? f.radio - 1 : get().act; if (f.action === 'ptt') { if (d) stop(false); rpc.ptt(radioNr(i), d, modeAt(i)); return } if (!d) return; if (f.action === 'enter') enter(i); else if (f.action === 'swap') { if (two()) focus(1 - get().act) } else if (f.action === 'typing') focus(i, 'call'); else if (f.action === 'esc') stop(); else if (/^f\d+$/.test(f.action)) fkey(i, +f.action[1]) }

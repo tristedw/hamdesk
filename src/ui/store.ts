@@ -160,13 +160,13 @@ export function start() {
   on('rotorLog', ({ id, line }) => put(s => ({ rotorLog: { ...s.rotorLog, [id]: [...(s.rotorLog[id] ?? []).slice(-59), line] } })))
   on('ws', ({ nr, m }) => wsjt(nr, m))
   on('digi', d => { if (d.up !== undefined) put({ digiUp: d.up }); if (d.rx) addRx(d.nr - 1, d.rx) })
-  on('pass', p => hooks.pass(p)); on('stack', p => hooks.stack(p)); on('foot', p => hooks.foot(p.down)); on('tune', t => hooks.tune(t))
+  on('pass', p => hooks.pass(p)); on('stack', p => hooks.stack(p)); on('foot', p => hooks.foot(p.down)); on('hush', () => hooks.hush()); on('tune', t => hooks.tune(t))
   connect(async up => { put({ up }); if (up) { try { await loadCty(); await loadScp(); boot(await rpc.boot()) } catch (e) { fail(e) } } })
   setInterval(() => put(s => ({ tick: s.tick + 1 })), 1000)
 }
 export const addRx = (i: number, t: string) => put(s => { const digi = [...s.digi] as [string, string]; digi[i] = (digi[i] + t).slice(-6000); return { digi } })
 export const hooks = {
-  radio: (_r: RadioState, _o?: RadioState) => {}, talk: (_t: Events['talk']) => {}, pass: (_p: Events['pass']) => {}, stack: (_p: Events['stack']) => {}, foot: (_d: boolean) => {}, tune: (_t: Events['tune']) => {},
+  radio: (_r: RadioState, _o?: RadioState) => {}, talk: (_t: Events['talk']) => {}, pass: (_p: Events['pass']) => {}, stack: (_p: Events['stack']) => {}, foot: (_d: boolean) => {}, hush: () => {}, tune: (_t: Events['tune']) => {},
 }
 
 let dk = 0

@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useRef, type FunctionComponent, t
 import { DockviewReact, type IDockviewPanelProps, type IDockviewPanelHeaderProps } from 'dockview-react'
 import { ExternalLink, Search, X } from 'lucide-react'
 import { dlg, drop, get, useS } from './store.ts'
-import { onKey, pretty, actions, keysOf } from './actions.ts'
+import { onKey, onTalk, talkOff, pretty, actions, keysOf } from './actions.ts'
 import { panels } from './layout.ts'
 import { Dials } from './dial.tsx'
 import { D, Menu, menu, n0, utc } from './bits.tsx'
@@ -31,7 +31,7 @@ class Guard extends Component<{ children: ReactNode; name: string }, { e: Error 
   render() { return this.state.e ? <div className="p"><div className="void"><p>This panel stopped: {this.state.e.message}</p><button className="b main" onClick={() => this.setState({ e: null })}>Open it again</button></div></div> : this.props.children }
 }
 const seen = new WeakSet<Window>()
-const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.addEventListener('keydown', onKey, true) } }
+const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.addEventListener('keydown', onTalk, true); w.addEventListener('keydown', onKey, true); w.addEventListener('keyup', onTalk, true); w.addEventListener('blur', talkOff) } }
 /** Popped out windows need the shortcuts and the theme too. */
 function Host({ id }: { id: string }) {
   const r = useRef<HTMLDivElement>(null)

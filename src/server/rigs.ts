@@ -160,7 +160,7 @@ export class CivRig extends Rig {
   cw(t: string) { for (let i = 0; i < t.length; i += 30) this.send('', 0x17, ...Buffer.from(t.slice(i, i + 30).toUpperCase(), 'latin1')) }
   cwStop() { this.q.drop(j => (j.out as number[])[0] === 0x17); if ((this.q.cur?.out as number[])?.[0] === 0x17) this.q.done(); this.send('stop', 0x17, 0xff) }
   cwSpeed(w: number) { const v = Math.round(((Math.min(48, Math.max(6, w)) - 6) / 42) * 255); const s = String(v).padStart(4, '0'); this.send('wpm', 0x14, 0x0c, parseInt(s.slice(0, 2), 16), parseInt(s.slice(2), 16)) }
-  close() { this.q.clear(); super.close() }
+  close() { this.q.clear(); if (this.hot) this.ptt(false); super.close() }
 }
 
 // ---- text protocols ending in ;
@@ -209,7 +209,7 @@ abstract class AsciiRig extends Rig {
   }
   protected refused(_q: string) {}
   protected abstract msg(m: string): void
-  close() { this.q.clear(); super.close() }
+  close() { this.q.clear(); if (this.hot) this.ptt(false); super.close() }
 }
 
 const KM: Record<string, string> = { 1: 'LSB', 2: 'USB', 3: 'CW', 4: 'FM', 5: 'AM', 6: 'RTTY', 7: 'CWR', 9: 'RTTYR' }

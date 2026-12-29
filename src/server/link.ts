@@ -85,7 +85,7 @@ export class Link extends EventEmitter<{ data: [Buffer]; open: []; close: [strin
   close() {
     this.dead = true; this.up = false; clearTimeout(this.timer); clearInterval(this.poll); this.so?.destroy()
     const p = this.sp
-    if (p?.isOpen) holdExit(new Promise<void>(f => p.close(() => f())))
+    if (p?.isOpen) holdExit(new Promise<void>(f => { let one = false; const end = () => { if (one) return; one = true; p.close(() => f()) }; setTimeout(end, 400); p.drain(end) }))
     this.removeAllListeners()
   }
 }

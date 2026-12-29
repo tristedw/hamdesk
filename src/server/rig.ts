@@ -111,7 +111,11 @@ export abstract class Rig extends EventEmitter<{ state: [RadioState]; scope: [Sc
   setSplit(on: boolean) { this.s.split = on; this.push() }
   setVfo(v: 'A' | 'B') { this.s.vfo = v; this.push() }
   swap() { [this.s.freqA, this.s.freqB] = [this.s.freqB, this.s.freqA]; this.push() }
-  ptt(on: boolean) { this.s.ptt = on; this.push() }
+  private sent = false
+  private sentAt = 0
+  ptt(on: boolean) { this.sent = on; this.sentAt = Date.now(); this.s.ptt = on; this.push() }
+  /** True if the radio may still be sending because of us. */
+  protected get hot() { return this.sent || Date.now() - this.sentAt < 3000 }
   setRit(hz: number, on: boolean) { this.s.rit = hz; this.s.ritOn = on; this.push() }
   setFilter(narrow: boolean) { this.s.narrow = narrow; const c = narrow ? this.cfg.filterNarrow : this.cfg.filterWide; if (c) this.raw(c); this.push() }
   setAnt(_n: number) {}

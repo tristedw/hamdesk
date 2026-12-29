@@ -6,6 +6,7 @@ import { D, Seg, Void, pick, save, useSize, useView } from '../bits.tsx'
 import { qsy, setMode, spotOk, typeCall } from '../logic.ts'
 import { SEEK, pass, seek, seekRange, seekStop, type SeekCfg } from '../seek.ts'
 import { rpc } from '../rpc.ts'
+import { Talk } from '../talk.tsx'
 
 type Tab = 'knobs' | 'mem' | 'menu'
 export default function Control() {
@@ -30,7 +31,7 @@ function Sure({ text, yes, run, end }: { text: string; yes: string; run: () => v
 const HEAD: [CtlGroup, string][] = [['rx', 'Receive'], ['filter', 'Filter'], ['tx', 'Transmit'], ['cw', 'CW'], ['fm', 'FM'], ['dial', 'Radio']]
 function Knobs({ i, nr, spec }: { i: number; nr: number; spec: Ctl[] }) {
   return <><div className="rc-top"><Needle nr={nr} /><Vfo i={i} nr={nr} spec={spec} /></div><SeekBar i={i} nr={nr} />
-    <div className="rc-cols">{HEAD.map(([g, l]) => { const c = spec.filter(x => x.g === g && !UP.has(x.id)); return c.length || g === 'tx' ? <Group key={g} nr={nr} title={l} list={c} first={g === 'tx' ? <Send i={i} nr={nr} /> : null} /> : null })}</div></>
+    <div className="rc-cols">{HEAD.map(([g, l]) => { const c = spec.filter(x => x.g === g && !UP.has(x.id)); return c.length || g === 'tx' ? <Group key={g} nr={nr} title={l} list={c} first={g === 'tx' ? <><Talk i={i} /><Send i={i} nr={nr} /></> : null} /> : null })}</div></>
 }
 /** these sit next to the frequency instead */
 const UP = new Set(['copy', 'ab', 'vm', 'bandup', 'banddn', 'lock'])

@@ -11,7 +11,7 @@ import type { Boot, Events } from '../core/api.ts'
 import type { CallHist, LogInfo, Qso, Qtc, RadioState, Sked, Spot } from '../core/types.ts'
 import { shownMode } from '../core/types.ts'
 import { DEFAULTS } from '../core/messages.ts'
-import { defaults, merge, RIGS, type Settings } from '../core/settings.ts'
+import { defaults, merge, RIGS, TALK_KEYS, type Settings } from '../core/settings.ts'
 import { Cty, type BigCty } from '../core/cty.ts'
 import { LogEngine } from '../core/engine.ts'
 import { contestById } from '../core/contests.ts'
@@ -27,6 +27,7 @@ import { appXml, contactXml, deleteXml, fromContact, radioXml, readXml, scoreXml
 import { bandOf, group, ssbMode } from '../core/bands.ts'
 import { parseSpot, parseWwv, type Wwv } from '../core/spots.ts'
 import { wsFreeText, wsHalt, wsHighlight, wsReply, type RawDecode } from '../core/wsjt.ts'
+import { HoldKey } from './holdkey.ts'
 import { Store } from './store.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
 import { makeKeyer, type Keyer } from './keyer.ts'
@@ -171,9 +172,10 @@ export class Hub {
   }
 
   // ---- hardware
-  applyAll() { this.applyRigs(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors() }
+  applyAll() { this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors() }
 
   private applyRigs() {
+    this.talkEnd()
     this.seeks.forEach(x => x?.stop()); this.seeks = [null, null]
     this.fsk.forEach(f => f?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); this.foot?.close(); this.foot = undefined
     const s = this.set
@@ -354,6 +356,7 @@ export class Hub {
   private simId = 0
   private wpm = 28
   stopTx(nr?: number) {
+    if (this.talking && (!nr || nr === this.talking)) this.talkEnd()
     this.seeks.forEach((s, i) => { if (!nr || nr === i + 1) s?.stop() })
     this.simId++
     for (const i of [0, 1]) if (!nr || nr === i + 1) { this.keyers[i]?.stop(); this.fsk[i]?.stop(); if (this.txNow[i]) { this.pttRaw(i + 1, false); this.mark(i + 1, false) } }
@@ -366,6 +369,43 @@ export class Hub {
     if (on) { const why = this.gate(nr, mode); if (why) return { ok: false, why }; this.side(nr); this.ui.active = nr }
     this.pttRaw(nr, on); this.mark(nr, on, on ? mode : '')
     return { ok: true }
+  }
+
+  // ---- talk key
+  private talking = 0
+  private talkTimer?: NodeJS.Timeout
+  private hold: HoldKey | null = null
+  private applyTalk() {
+    this.talkEnd(); this.hold?.close(); this.hold = null
+    const t = this.set.talk, k = TALK_KEYS.find(x => x[0] === t.key)
+    if (k && t.anywhere && process.platform === 'win32') this.hold = new HoldKey(k[2], down => this.talkKey(down))
+  }
+  /** The key went down or up. In toggle mode only going down counts. */
+  private talkKey(down: boolean) {
+    if (this.set.talk.way === 'toggle') { if (down) this.talk(!this.talking); return }
+    this.talk(down)
+  }
+  talk(on: boolean, nr = this.set.so === 'SO2R' ? this.ui.active : 1) {
+    if (!on) { this.talkEnd(); return }
+    if (this.talking) return
+    const r = this.radios()[nr - 1]
+    if (!this.rigs[nr - 1] || !r.connected) { this.alert('warn', 'No radio to talk on'); return }
+    if (group(r.mode) !== 'PH') { this.alert('warn', 'The talk key works in voice modes'); return }
+    this.emit('hush', { nr }); this.stopTx(nr)
+    const p = this.ptt(nr, true, 'Talking')
+    if (!p.ok) { this.alert('warn', p.why ?? 'Not sent'); return }
+    this.talking = nr
+    const s = Math.min(600, Math.max(5, this.set.talk.limit))
+    this.talkTimer = setTimeout(() => { this.talkEnd(); this.alert('warn', `Stopped sending after ${s} seconds`) }, s * 1000)
+  }
+  private talkEnd() {
+    const nr = this.talking
+    if (!nr) return
+    clearTimeout(this.talkTimer); this.talking = 0
+    this.pttRaw(nr, false); this.mark(nr, false)
+    // ask once more if the radio missed it
+    const r = this.rigs[nr - 1]
+    setTimeout(() => { if (r && r === this.rigs[nr - 1] && r.s.ptt && !this.talking && !this.txNow[nr - 1]) this.pttRaw(nr, false) }, 1000).unref()
   }
 
   // ---- spots
@@ -515,6 +555,7 @@ export class Hub {
       this.store.set('settings', this.set)
       this.emit('settings', this.set)
       if (rig) this.applyRigs()
+      if (d('talk')) this.applyTalk()
       if (cl) this.applyClusters()
       if (nt && !role) this.applyNet()
       if (aux) this.applyAux()
@@ -598,7 +639,11 @@ export class Hub {
     stop: () => this.stopTx(),
     speed: (nr: number, wpm: number) => { this.wpm = wpm; this.keyers[nr - 1]?.speed(wpm) },
     tuneCw: (nr: number, on: boolean) => { this.keyers[nr - 1]?.tune(on); this.mark(nr, on, 'tune') },
-    ptt: (nr: number, on: boolean, mode: string) => this.ptt(nr, on, mode),
+    // a message that ends must not cut off someone who is talking
+    ptt: (nr: number, on: boolean, mode: string) => (this.talking === nr ? { ok: !on, why: 'You are talking' } : this.ptt(nr, on, mode)),
+    /** the talk key inside the window, not needed while the helper watches it */
+    talkKey: (down: boolean) => { if (!this.hold?.up) this.talkKey(down) },
+    holdTalk: (on: boolean, nr?: number) => this.talk(on, nr),
     /** RTTY keyed by hardware instead of tones from the sound card */
     fskSend: async (nr: number, text: string): Promise<{ ok: boolean; why?: string }> => {
       const f = this.fsk[nr - 1], d = this.set.digi
@@ -771,6 +816,8 @@ export class Hub {
     return res
   }
 
-  close() { this.timers.forEach(clearInterval); this.stopTx(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.store.close() }
+  /** The window is gone, so nobody can let go of the button. */
+  left() { if (this.talking && !this.hold?.up) this.talkEnd() }
+  close() { this.timers.forEach(clearInterval); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.store.close() }
 }
 export type Api = Hub['api']

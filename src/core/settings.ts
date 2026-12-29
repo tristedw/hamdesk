@@ -51,6 +51,8 @@ export interface Settings {
   lpt: LptCfg
   /** pretend callers on the practice radio. noise 0 to 100 */
   pile: { on: boolean; most: number; slow: number; fast: number; noise: number }
+  /** hold a key to talk. key is a browser key code, limit is in seconds */
+  talk: { key: string; way: 'hold' | 'toggle'; anywhere: boolean; limit: number }
   footswitch: { action: 'none' | 'enter' | 'ptt' | 'swap' | 'typing' | 'f1' | 'f2' | 'f3' | 'f4' | 'f11' | 'f12' | 'esc'; radio: 1 | 2 }
   messages: Record<ModeGroup, MsgSet>
   opMessages: Record<string, Record<ModeGroup, MsgSet>>
@@ -108,7 +110,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
   return {
     setupDone: false,
     station: { call: '', name: '', address: '', city: '', state: '', zip: '', country: '', grid: '', cqz: 0, ituz: 0, section: '', county: '', club: '', email: '', licenseYear: '', power: '100', age: '', rig: '', antenna: '' },
-    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, footswitch: { action: 'none', radio: 1 },
+    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, talk: { key: '', way: 'hold', anywhere: true, limit: 120 }, footswitch: { action: 'none', radio: 1 },
     messages: msgs, opMessages: {}, perOpMessages: false, varied: [['tu', 'r', 'ee'], ['73', 'gl', 'tnx']],
     cw: { wpm: 28, step: 2, step2: 1, cut: 'TN', leadingZeros: 1, sidetone: false, sidetoneHz: 600, cqRepeat: 2.0, stopOnType: true },
     esm: { on: false, fixCall: true, partials: true, workDupes: true, spOnce: false, autosend: 0, spaceSends: false },
@@ -147,6 +149,12 @@ export function merge<T>(base: T, over: unknown): T {
   }
   return (typeof over === typeof base ? over : base) as T
 }
+
+/** Keys that make sense to hold down while talking, with the Windows key number. */
+export const TALK_KEYS: [string, string, number][] = [
+  ['AltRight', 'Right Alt', 0xa5], ['ControlRight', 'Right Ctrl', 0xa3], ['ShiftRight', 'Right Shift', 0xa1], ['ContextMenu', 'Menu key', 0x5d], ['ScrollLock', 'Scroll Lock', 0x91], ['Backquote', 'Key left of 1', 0xc0],
+  ['Numpad0', 'Numpad 0', 0x60], ...Array.from({ length: 12 }, (_, n): [string, string, number] => [`F${n + 13}`, `F${n + 13}`, 0x7c + n]),
+]
 
 export interface RigModel { name: string; kind: RigKind; baud?: number; civ?: number; stop?: 1 | 2; x?: string }
 const ic = (name: string, hex: string, baud = 19200): RigModel => ({ name: 'Icom ' + name, kind: 'icom', civ: parseInt(hex, 16), baud })

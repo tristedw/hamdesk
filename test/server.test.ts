@@ -1,5 +1,6 @@
 import { pickAnt } from '../src/server/hub.ts'
 import { afterEach, describe, expect, it } from 'vitest'
+import { spawn } from 'node:child_process'
 import net from 'node:net'
 import dgram from 'node:dgram'
 import fs from 'node:fs'
@@ -9,6 +10,7 @@ import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import WebSocket, { WebSocketServer } from 'ws'
 import { regPorts } from '../src/server/link.ts'
+import { HoldKey } from '../src/server/holdkey.ts'
 import { serve, type Running } from '../src/server/http.ts'
 import { bcd, unbcd, makeRig } from '../src/server/rigs.ts'
 import { rigCfg, keyerCfg, type RigCfg } from '../src/core/settings.ts'
@@ -182,4 +184,37 @@ it('keeps its port, and takes another when it is in use', async () => {
 it('finds virtual ports in the Windows registry', () => {
   const t = '\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM\r\n    \\Device\\Silabser0    REG_SZ    COM3\r\n    \\Device\\com0com10    REG_SZ    COM5\r\n\r\n'
   expect(regPorts(t)).toEqual([{ path: 'COM3', name: '' }, { path: 'COM5', name: 'virtual port' }])
+})
+
+describe('talk key', () => {
+  const voice = async (talk: object = {}) => {
+    const r = await app(); r.hub.api.setSettings({ ...r.hub.set, rigs: [{ ...rigCfg(1), kind: 'sim' }, rigCfg(2)], talk: { ...r.hub.set.talk, ...talk } })
+    const rig = r.hub.rigs[0]!; await wait(() => rig.s.connected); rig.setMode('USB'); await wait(() => rig.s.mode === 'USB')
+    return { r, rig }
+  }
+  it('sends while held, and a message that ends does not cut it off', async () => {
+    const { r, rig } = await voice()
+    r.hub.api.talkKey(true); expect(rig.s.ptt).toBe(true); r.hub.api.talkKey(true)
+    r.hub.api.ptt(1, false, ''); expect(rig.s.ptt).toBe(true)
+    r.hub.api.talkKey(false); expect(rig.s.ptt).toBe(false)
+    r.hub.api.holdTalk(true); expect(rig.s.ptt).toBe(true); r.hub.api.stop(); expect(rig.s.ptt).toBe(false)
+  })
+  it('toggles', async () => {
+    const { r, rig } = await voice({ way: 'toggle' }), k = r.hub.api.talkKey
+    k(true); k(false); expect(rig.s.ptt).toBe(true); k(true); k(false); expect(rig.s.ptt).toBe(false)
+  })
+  it('stays off in CW', async () => {
+    const { r, rig } = await voice(); rig.setMode('CW'); await wait(() => rig.s.mode === 'CW')
+    r.hub.api.talkKey(true); expect(rig.s.ptt).toBe(false)
+  })
+  it('lets go after the limit and when the window is gone', async () => {
+    const { r, rig } = await voice({ limit: 1 }), g = await fetch(r.url, { redirect: 'manual' }), w = new WebSocket(`ws://127.0.0.1:${r.port}`, { headers: { Cookie: g.headers.get('set-cookie')!.split(';')[0] } }); await wait(() => w.readyState === 1)
+    w.send(JSON.stringify([1, 'holdTalk', [true]])); await wait(() => rig.s.ptt); w.terminate(); await wait(() => !rig.s.ptt, 2000)
+    r.hub.api.holdTalk(true); expect(rig.s.ptt).toBe(true); await wait(() => !rig.s.ptt, 7000)
+  }, 15000)
+  it('watches a key through the helper, and lets go if the helper dies', async () => {
+    const got: boolean[] = [], js = "console.log('H 1');setTimeout(()=>console.log('K 1'),50);setTimeout(()=>process.exit(1),200)"
+    const k = new HoldKey(0xa5, d => got.push(d), () => spawn(process.execPath, ['-e', js])); open.push(() => k.close())
+    await wait(() => k.up); await wait(() => got.length === 2); expect(got).toEqual([true, false]); expect(k.up).toBe(false)
+  })
 })

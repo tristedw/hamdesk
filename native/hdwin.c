@@ -3,7 +3,7 @@
    RTS on a serial port the app has open, for CW and FSK.
 
    hdwin mmtty <program> [more options]   hdwin lpt <hex address> [folder with inpoutx64.dll]
-   hdwin line <process id of the app>
+   hdwin line <process id of the app>     hdwin hold <key number>
 
    in, one per line                     out
    T text   send, then back to receive  C code    character heard or sent
@@ -183,9 +183,22 @@ static int line(const char *pid) {
   return 0;
 }
 
+/* ---- one key held down, also when another program is in front. K 1 down, K 0 up. */
+static DWORD WINAPI eof(LPVOID x) { char b[64]; (void)x; while (fgets(b, sizeof b, stdin)) if (b[0] == 'Q') break; ExitProcess(0); return 0; }
+static int hold(int vk) {
+  int was = 0;
+  if (vk < 8 || vk > 254) return 2;
+  CreateThread(0, 0, eof, 0, 0, 0);
+  out("H", 1);
+  /* a key already down when we start does not count */
+  while (GetAsyncKeyState(vk) & 0x8000) Sleep(20);
+  for (;;) { int d = (GetAsyncKeyState(vk) & 0x8000) != 0; if (d != was) out("K", was = d); Sleep(10); }
+}
+
 int main(int n, char **v) {
   if (n > 2 && !strcmp(v[1], "mmtty")) return mmtty(v[2], n > 3 ? v[3] : "");
   if (n > 2 && !strcmp(v[1], "lpt")) return lpt(v[2], n > 3 ? v[3] : "");
   if (n > 2 && !strcmp(v[1], "line")) return line(v[2]);
+  if (n > 2 && !strcmp(v[1], "hold")) return hold(atoi(v[2]));
   return 2;
 }

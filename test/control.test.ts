@@ -63,6 +63,10 @@ describe.skipIf(!canWire)('FT-450D panel', () => {
     await stop()
   }, 20000)
 
+  it.concurrent('goes back to receive when it closes while sending', async () => {
+    const { rig, gear, stop } = await start(); rig.ptt(true); expect(await until(() => gear.s.ptt)).toBe(true); rig.close(); expect(await until(() => !gear.s.ptt)).toBe(true); await stop()
+  }, 20000)
+
   it.concurrent('memories and menu', async () => {
     const { rig, gear, stop } = await start()
     expect(await rig.readMem(7)).toMatchObject({ n: 7, freq: 14285000, mode: 'USB' }); expect(await rig.readMem(8)).toBeNull()

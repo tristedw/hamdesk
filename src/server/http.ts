@@ -46,7 +46,7 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
     if (!okHost(q) || !authed(q) || (org && !okHost({ headers: { host: org.replace(/^https?:\/\//, '') } } as http.IncomingMessage))) { sk.destroy(); return }
     wss.handleUpgrade(q, sk, head, w => {
       socks.add(w)
-      w.on('close', () => socks.delete(w))
+      w.on('close', () => { socks.delete(w); hub.left() })
       w.on('message', async d => {
         let id = 0
         try {
