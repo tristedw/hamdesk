@@ -5,6 +5,7 @@ import './app.css'
 import './mic.css'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import tap from './public/tap.js?raw'
 import { BLOCK, Blocks, Line, RATE, Resample, toFloat, toInt } from '../core/voice.ts'
 
 type State = { radio: string; up: boolean; freq: number; mode: string; tx: boolean }
@@ -52,7 +53,7 @@ function Mic() {
         else if (m.k === 'why') { setSaid({ t: m.why, bad: true }); release() }
         else if (m.k === 'no' || m.k === 'moved') { end = true; setLink(m.k) }
       }
-      w.onclose = () => { release(); setEcho(false); now.current.echo = false; setSt(null); if (!end && !dead) { setLink('wait'); again = setTimeout(go, 1000) } }
+      w.onclose = () => { release(); setEcho(false); now.current.echo = false; setSt(null); if (!end && !dead) { setLink('wait'); again = setTimeout(go, 2000) } }
     }
     go()
     return () => { dead = true; clearTimeout(again); ws.current?.close() }
@@ -73,7 +74,8 @@ function Mic() {
       const get = (exact: boolean) => navigator.mediaDevices.getUserMedia({ audio: { deviceId: exact && id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: true, autoGainControl: true } })
       const s = await get(true).catch(e => { if (id && e.name === 'OverconstrainedError') return get(false); throw e })
       const c = new AudioContext({ latencyHint: 'interactive' })
-      await c.audioWorklet.addModule('/tap.js')
+      const u = URL.createObjectURL(new Blob([tap], { type: 'text/javascript' }))
+      await c.audioWorklet.addModule(u).finally(() => URL.revokeObjectURL(u))
       const n = new AudioWorkletNode(c, 'tap'), re = new Resample(c.sampleRate, RATE)
       const b = blocks.current = new Blocks(BLOCK, d => { const w = ws.current; if ((now.current.held || now.current.echo) && w?.readyState === 1 && w.bufferedAmount < 64000) w.send(toInt(d)) })
       n.port.onmessage = e => {
@@ -105,7 +107,7 @@ function Mic() {
   }, [])
   const check = () => { const v = !echo; line.current.reset(); blocks.current?.clear(); now.current.echo = v; setEcho(v); say({ k: 'echo', on: v }) }
 
-  const why = !key ? 'Open the link from HamDesk on the radio computer: Settings, Radio, Remote mic.' : link === 'no' ? 'This link is out of date. Copy a new one from HamDesk: Settings, Radio, Remote mic.' : link === 'moved' ? 'The mic is open in another window now. Reload this one to use it here.' : link === 'wait' ? 'Looking for the station. Is the RustDesk tunnel open?' : ''
+  const why = !key ? 'Open the link from HamDesk on the radio computer: Settings, Radio, Remote mic.' : link === 'no' ? 'This link is out of date. Copy a new one from HamDesk: Settings, Radio, Remote mic.' : link === 'moved' ? 'The mic is open in another window now. Reload this one to use it here.' : link === 'wait' ? 'Looking for the station. This can take 10 seconds. The RustDesk tunnel must be open.' : ''
   const k = st ? Math.floor(st.freq / 1000) : 0, live = held && !!st?.tx
   return <main className="mic">
     <header><h2>Mic to the station</h2><span className={'lamp' + (link === 'on' ? (st?.up ? ' on' : ' bad') : '')}><i />{link !== 'on' ? 'Not connected' : st?.up ? st.radio : 'Radio not connected'}</span></header>

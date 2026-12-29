@@ -9,7 +9,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "vite build && node build.mjs",
+    "build": "vite build && vite build -c vite.mic.ts && node build.mjs",
     "start": "npm run build && electron .",
     "server": "npm run build && node dist/server.cjs",
     "package": "npm run build && node package.mjs"
