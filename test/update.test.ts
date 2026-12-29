@@ -1,0 +1,105 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { assetFor, newer, verOf, type UpdateState } from '../src/core/update.ts'
+import { unzip } from '../src/server/unzip.ts'
+import { swap } from '../src/main/swap.ts'
+import { Updater } from '../src/server/update.ts'
+
+const open: (() => unknown)[] = []
+afterEach(async () => { for (const f of open.splice(0)) await f() })
+const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hu-')); open.push(() => fs.rmSync(d, { recursive: true, force: true })); return d }
+const put = (f: string, t: string, mode = 0o644) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t, { mode }) }
+const zipOf = (d: string, top: string) => { const z = path.join(tmp(), 'a.zip'); execFileSync('zip', ['-qry', z, top], { cwd: d }); return z }
+
+describe('versions', () => {
+  it('compares by number', () => {
+    expect([newer('0.10.0', '0.9.9'), newer('v1.0', '0.9.9'), newer('0.4.0', '0.4.0'), newer('0.3.9', '0.4.0'), newer('0.5.0-beta', '0.4.0'), newer('nope', '0.1.0')]).toEqual([true, true, false, false, false, false])
+    expect(verOf('v0.4.0')).toBe('0.4.0')
+  })
+  it('picks the file for this computer', () => {
+    const r = { tag_name: '', html_url: '', assets: ['windows-x64', 'mac-arm64', 'mac-x64', 'linux-x64'].map(n => ({ name: `Hamdesk-0.4.0-${n}.zip`, size: 1, browser_download_url: '' })) }
+    expect([assetFor(r, 'win32', 'x64')?.name, assetFor(r, 'darwin', 'arm64')?.name, assetFor(r, 'linux', 'arm64')?.name]).toEqual(['Hamdesk-0.4.0-windows-x64.zip', 'Hamdesk-0.4.0-mac-arm64.zip', undefined])
+  })
+})
+
+describe('unzip', () => {
+  it('keeps links, run permission and empty files', async () => {
+    const d = tmp(), to = tmp()
+    put(d + '/A/run', 'x'.repeat(200000), 0o755); put(d + '/A/sub/é.txt', 'hi'); put(d + '/A/empty', ''); fs.symlinkSync('sub/é.txt', d + '/A/ln')
+    await unzip(fs, zipOf(d, 'A'), to)
+    expect(fs.readFileSync(to + '/A/run', 'utf8').length).toBe(200000)
+    expect(fs.statSync(to + '/A/run').mode & 0o111).toBeTruthy()
+    expect(fs.readlinkSync(to + '/A/ln')).toBe('sub/é.txt')
+    expect(fs.statSync(to + '/A/empty').size).toBe(0)
+  })
+  it('refuses links and paths that leave the folder', async () => {
+    const d = tmp(); fs.mkdirSync(d + '/A'); fs.symlinkSync('../../../etc', d + '/A/ln')
+    await expect(unzip(fs, zipOf(d, 'A'), tmp())).rejects.toThrow('bad link')
+    const e = tmp(); put(e + '/aa/bb', 'x'); const z = zipOf(e, 'aa/bb'), b = fs.readFileSync(z)
+    for (let i = b.indexOf('aa/bb'); i >= 0; i = b.indexOf('aa/bb', i + 1)) b.write('../bb', i)
+    fs.writeFileSync(z, b)
+    await expect(unzip(fs, z, tmp())).rejects.toThrow('bad path')
+  })
+  it('notices damage', async () => {
+    const d = tmp(); put(d + '/A/t', 'hello hello'); const z = zipOf(d, 'A'), b = fs.readFileSync(z), i = b.indexOf('A/t'); b[i + 34] ^= 0xff; fs.writeFileSync(z, b)
+    await expect(unzip(fs, z, tmp())).rejects.toThrow()
+  })
+})
+
+describe('swap', () => {
+  const set = () => { const a = tmp(), n = tmp(); put(a + '/app', 'old'); put(a + '/lib/x', 'old'); put(a + '/mine.txt', 'mine'); put(n + '/app', 'new'); put(n + '/lib/y', 'new'); put(n + '/extra', 'new'); return { a, items: ['app', 'lib', 'extra'].map(k => [path.join(n, k), k] as [string, string]) } }
+  it('puts the new files in and leaves other files alone', async () => {
+    const { a, items } = set(); await swap(a, items)
+    expect(fs.readdirSync(a).sort()).toEqual(['app', 'extra', 'lib', 'mine.txt'])
+    expect([fs.readFileSync(a + '/app', 'utf8'), fs.readdirSync(a + '/lib')]).toEqual(['new', ['y']])
+  })
+  it('puts everything back when a step fails', async () => {
+    const { a, items } = set(), real = fs.renameSync
+    fs.renameSync = ((x: string, y: string) => { if (y === path.join(a, 'extra')) throw Object.assign(new Error('held'), { code: 'EBUSY' }); real(x, y) }) as never
+    open.push(() => { fs.renameSync = real })
+    await expect(swap(a, items, 1)).rejects.toThrow('held')
+    expect(fs.readdirSync(a).sort()).toEqual(['app', 'lib', 'mine.txt'])
+    expect([fs.readFileSync(a + '/app', 'utf8'), fs.readdirSync(a + '/lib')]).toEqual(['old', ['x']])
+  })
+  it('recovers from a power cut half way', async () => {
+    const { a, items } = set(); fs.mkdirSync(a + '/.hamdesk-old'); fs.renameSync(a + '/lib', a + '/.hamdesk-old/lib')
+    await expect(swap(a, [['/nowhere', 'app']], 1)).rejects.toThrow()
+    expect(fs.readFileSync(a + '/lib/x', 'utf8')).toBe('old')
+    await swap(a, items); expect(fs.existsSync(a + '/.hamdesk-old')).toBe(false)
+  })
+})
+
+describe('checking github', () => {
+  const setup = async (o: { tag?: string; digest?: string | null; auto?: boolean; status?: number; cut?: boolean; host?: string } = {}) => {
+    const d = tmp(); put(d + '/Hamdesk-linux-x64/hamdesk', '#!/bin/sh\n', 0o755); const zip = fs.readFileSync(zipOf(d, 'Hamdesk-linux-x64'))
+    let base = '', hits = 0
+    const srv = http.createServer((q, s) => {
+      if (q.url === '/repos/me/app/releases/latest') { s.writeHead(o.status ?? 200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ tag_name: o.tag ?? 'v0.5.0', html_url: 'https://github.com/me/app', body: 'Notes', assets: [{ name: 'Hamdesk-0.5.0-linux-x64.zip', size: zip.length, digest: o.digest === undefined ? 'sha256:' + createHash('sha256').update(zip).digest('hex') : o.digest, browser_download_url: (o.host ?? base) + '/zip' }] })); return }
+      hits++; s.end(o.cut ? zip.subarray(0, 20) : zip)
+    })
+    await new Promise<void>(r => srv.listen(0, '127.0.0.1', r)); open.push(() => srv.close())
+    base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`
+    const app = tmp(), work = tmp(), seen: UpdateState[] = []; put(app + '/hamdesk', 'old')
+    const u = new Updater({ fs, version: '0.4.0', repo: 'me/app', work, exe: app + '/hamdesk', args: [], platform: 'linux', arch: 'x64', swapper: '', api: base, auto: () => o.auto ?? true, emit: s => seen.push(s), quit: () => {} })
+    return { u, work, seen, hits: () => hits }
+  }
+  it('gets a newer one and has it ready', async () => {
+    const { u, work, seen } = await setup(); await u.check()
+    expect(u.state).toMatchObject({ s: 'ready', version: '0.5.0', notes: 'Notes' })
+    expect(seen.map(s => s.s)).toEqual(expect.arrayContaining(['checking', 'getting', 'ready']))
+    expect(fs.existsSync(work + '/new/Hamdesk-linux-x64/hamdesk')).toBe(true); expect(fs.existsSync(work + '/get.zip')).toBe(false)
+  })
+  it('does not download the same one twice', async () => { const { u, hits } = await setup(); await u.check(); await u.check(); expect([u.state.s, hits()]).toEqual(['ready', 1]) })
+  it('leaves the same or an older version alone', async () => { for (const tag of ['v0.4.0', 'v0.3.0', 'nightly']) { const { u, hits } = await setup({ tag }); await u.check(); expect([u.state.s, hits()]).toEqual(['current', 0]) } })
+  it('only tells you when automatic is off, until you ask', async () => { const { u, hits } = await setup({ auto: false }); await u.check(); expect([u.state.s, hits()]).toEqual(['found', 0]); await u.check(true); expect(u.state.s).toBe('ready') })
+  it('drops a file that does not match', async () => { const { u, work } = await setup({ digest: 'sha256:' + '0'.repeat(64) }); await u.check(); expect(u.state.s).toBe('error'); expect(fs.existsSync(work + '/ready.json')).toBe(false) })
+  it('drops a cut off file', async () => { const { u } = await setup({ cut: true }); await u.check(); expect(u.state.s).toBe('error') })
+  it('will not install without a checksum', async () => { const { u, hits } = await setup({ digest: null }); await u.check(); expect([u.state.s, hits()]).toEqual(['manual', 0]) })
+  it('will not download from anywhere else', async () => { const { u, hits } = await setup({ host: 'http://example.com' }); await u.check(); expect([u.state.s, hits()]).toEqual(['error', 0]) })
+  it('no releases is fine', async () => { const { u } = await setup({ status: 404 }); await u.check(); expect(u.state.s).toBe('current') })
+})
