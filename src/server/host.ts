@@ -1,6 +1,7 @@
 import http from 'node:http'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { WebSocketServer, WebSocket } from 'ws'
+import { WebSocketServer } from 'ws'
+import type { Sock } from './relay.ts'
 import { Line, RATE } from '../core/voice.ts'
 import { PROTO, RX, TX, type HostState, type Snap } from '../core/station.ts'
 
@@ -40,7 +41,7 @@ export class Host {
   guest = ''
   private srv = http.createServer((_q, s) => { s.writeHead(426).end() })
   private wss = new WebSocketServer({ noServer: true, maxPayload: 65536, perMessageDeflate: false })
-  private who: WebSocket | null = null
+  private who: Sock | null = null
   private heard = 0
   /** radio the guest is sending on */
   private on = 0
@@ -62,7 +63,9 @@ export class Host {
     this.tick = setInterval(() => this.watch(), 100)
   }
 
-  private join(w: WebSocket) {
+  /** Someone at the door, from the port or from a relay. */
+  join(w: Sock) {
+    if (this.strangers >= 4) { w.terminate(); return }
     const mine = randomBytes(18).toString('base64url')
     let ok = false, asked = false
     this.strangers++
@@ -92,7 +95,7 @@ export class Host {
   }
   private leave() { this.halt(''); this.who = null; this.guest = ''; this.to.state({ guest: '', since: 0 }) }
 
-  private async take(w: WebSocket, t: string) {
+  private async take(w: Sock, t: string) {
     let m: { t?: number; i?: number; m?: string; a?: unknown[] }
     try { m = JSON.parse(t) } catch { return }
     if (typeof m?.t === 'number') { this.say(w, { t: m.t }); return }
@@ -174,6 +177,6 @@ export class Host {
   /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. */
   rx(d: Buffer) { const w = this.who; if (w?.readyState === 1 && d[0] === RX && w.bufferedAmount < 24000) w.send(d) }
   again() { this.say(this.who, { k: 'snap', snap: this.to.snap() }) }
-  private say(w: WebSocket | null, m: object) { if (w?.readyState === 1) w.send(JSON.stringify(m)) }
-  close() { clearInterval(this.tick); this.halt('The station closed'); const w = this.who; this.who = null; this.guest = ''; w?.close(); for (const c of this.wss.clients) if (c !== w) c.terminate(); setTimeout(() => w?.terminate(), 300).unref(); this.srv.close(); this.up = false }
+  private say(w: Sock | null, m: object) { if (w?.readyState === 1) w.send(JSON.stringify(m)) }
+  close() { clearInterval(this.tick); this.halt('The station closed'); const w = this.who; this.who = null; this.guest = ''; w?.close(); for (const c of this.wss.clients) if (c as Sock !== w) c.terminate(); setTimeout(() => w?.terminate(), 300).unref(); this.srv.close(); this.up = false }
 }

@@ -37,7 +37,8 @@ Settings, Updates.
 - Clusters, bandmap, two radios, several computers on one log
 - Practice mode with a pretend radio and callers
 - Remote station: the radio, rotor and sound of a HamDesk on another computer work like
-  your own, over any tunnel. Needs a code, and stops sending when the link drops
+  your own, over any tunnel or your own free Cloudflare relay (`relay`, `npx wrangler deploy`).
+  Needs a code, and stops sending when the link drops
 - Settings and paddle keying for my
   [remote CW keyer](https://github.com/tristedw/remote-cw-keyer)
 - A side bar that swaps between screens for contesting, the radio, listening, digital

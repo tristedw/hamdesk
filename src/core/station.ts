@@ -13,17 +13,23 @@ export const RX = 1, TX = 2
 /** What the station tells about itself when someone connects. */
 export interface Snap {
   call: string; send: boolean; so: Settings['so']
+  /** who the station belongs to, for a new copy at the other end */
+  me?: Settings['station']
+  /** a shorter way here, for next time */
+  relay?: { at: string; pass: string }
   rigs: { name: string; model: string; on: boolean }[]
   radios: RadioState[]; panels: PanelState[]
   rotors: { c: RotorCfg; s: RotorState; lines: RotorLine[] }[]
 }
-export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; /** nothing listens on this computer, so the tunnel is not open */ shut?: boolean; ms?: number; call?: string; send?: boolean }
-export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string }
+export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; /** nothing listens on this computer, so the tunnel is not open */ shut?: boolean; ms?: number; call?: string; send?: boolean; /** through a tunnel on this computer, or straight to the station */ by?: 'tunnel' | 'direct' | 'relay' }
+export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string } }
 
-export const makeCode = (port: number, key: string) => `hamdesk-${port}-${key}`
-export function readCode(t: string): { port: number; key: string } | null {
-  const m = t.trim().match(/^hamdesk-(\d{4,5})-([\w-]{16,64})$/)
-  return m && +m[1] > 1023 && +m[1] < 65536 ? { port: +m[1], key: m[2] } : null
+export const makeCode = (port: number, key: string, relay = '', pass = '') => `hamdesk-${port}-${key}${relay && pass ? `@${relay}/${pass}` : ''}`
+/** A bare host name out of whatever was pasted, or empty. */
+export const relayName = (t: string) => t.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '').toLowerCase().match(/^[a-z\d.-]+(:\d+)?$/)?.[0] ?? ''
+export function readCode(t: string): { port: number; key: string; relay: string; pass: string } | null {
+  const m = t.trim().match(/^hamdesk-(\d{4,5})-([\w-]{16,64})(?:@([a-z\d.:-]+)\/([\w-]{20,80}))?$/)
+  return m && +m[1] > 1023 && +m[1] < 65536 ? { port: +m[1], key: m[2], relay: m[3] ?? '', pass: m[4] ?? '' } : null
 }
 
 /** What gets swapped out while the station's gear is in use, kept so it can come back. */
@@ -54,12 +60,15 @@ export function dropFar(s: Settings) {
 }
 /** Takes over names and rotors from the station. True when something changed. */
 export function fitFar(s: Settings, x: Snap): boolean {
-  const was = JSON.stringify([s.so, s.rigs, s.rotors]), two = x.so === 'SO2R' && x.rigs.length > 1
+  const was = JSON.stringify([s.so, s.rigs, s.rotors, s.station, s.setupDone, s.far.relay, s.far.pass]), two = x.so === 'SO2R' && x.rigs.length > 1
   s.so = two ? 'SO2R' : s.so === 'SO2R' ? 'SO1V' : s.so
   s.rigs = [0, 1].map(i => { const r = x.rigs[i]; return i === 0 || two ? farRig(s.rigs[i], r?.name || 'Station radio', r?.model ?? '') : { ...s.rigs[i], kind: 'none' } }) as [RigCfg, RigCfg]
+  // a copy that was never set up takes the call and the rest from the station
+  if (!s.station.call && x.me?.call) { s.station = { ...s.station, ...x.me }; s.setupDone = true }
   // bands and names changed here stay
   s.rotors = x.rotors.map(r => { const o = s.rotors.find(y => y.id === r.c.id && y.far); return { ...r.c, far: true, ...(o ? { name: o.name, bands: o.bands } : {}) } })
-  return JSON.stringify([s.so, s.rigs, s.rotors]) !== was
+  if (x.relay) { s.far.relay = x.relay.at; s.far.pass = x.relay.pass }
+  return JSON.stringify([s.so, s.rigs, s.rotors, s.station, s.setupDone, s.far.relay, s.far.pass]) !== was
 }
 
 /** One dit or dah from a paddle. gap is the silence before it in ms, long gaps are cut short. */

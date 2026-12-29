@@ -1,0 +1,140 @@
+import { EventEmitter } from 'node:events'
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
+import WebSocket from 'ws'
+
+/** This computer, where a tunnel comes out. */
+export const isOwn = (h: string) => /^(127\.|localhost\b|::1$)/.test(h)
+/** What a link needs, a plain websocket has it too. */
+export interface Sock {
+  readonly readyState: number; readonly bufferedAmount: number
+  send(d: string | Buffer): void; close(): void; terminate(): void
+  on(k: 'message', f: (d: Buffer, bin: boolean) => void): unknown
+  on(k: 'close', f: () => void): unknown
+  on(k: 'error', f: (e: Error) => void): unknown
+}
+interface Raw { send: (d: Buffer) => void; end: (now: boolean) => void; full: () => number }
+
+const SALT = 16, TAG = 16, AWAY = 24000
+/**
+ * A link through a relay that can not read or change it. Each end sends a salt, everything after that is AES-256-GCM
+ * with a counter, so a repeated, lost or swapped block ends the link.
+ * Small things travel together, a relay counts messages.
+ */
+export class Pipe extends EventEmitter implements Sock {
+  readyState = 1
+  private salt = randomBytes(SALT)
+  private out?: Buffer
+  private in?: Buffer
+  private nOut = 0
+  private nIn = 0
+  private q: Buffer[] = []
+  private size = 0
+  private t?: NodeJS.Timeout
+  private soon = false
+  /** bytes sent, bytes the other end has seen, bytes that came in */
+  private sent = 0
+  private seen = 0
+  private got = 0
+  constructor(private raw: Raw, private key: string, private as: 'station' | 'guest', private hold = 40) { super(); this.on('error', () => {}) }
+  /** Call once the way is open. */
+  hello() { this.raw.send(this.salt) }
+  /** Counts what is still on its way too, the relay takes things faster than the other end does. */
+  get bufferedAmount() { return this.size + this.raw.full() + Math.max(0, this.sent - this.seen - AWAY) }
+  send(d: string | Buffer) {
+    if (this.readyState !== 1) return
+    const b = Buffer.from(d as string), h = Buffer.alloc(4)
+    h.writeUInt32BE(b.length); h[0] = typeof d === 'string' ? 0 : 1
+    this.q.push(h, b); this.size += b.length + 4
+    if (typeof d === 'string' && this.as === 'guest') { if (!this.soon) { this.soon = true; queueMicrotask(() => { this.soon = false; this.flush() }) } }
+    else this.t ??= setTimeout(() => this.flush(), this.hold)
+  }
+  private iv(n: number) { const b = Buffer.alloc(12); b.writeUIntBE(n, 6, 6); return b }
+  private flush() {
+    clearTimeout(this.t); this.t = undefined
+    if (!this.out || !this.q.length || this.readyState !== 1) return
+    const a = Buffer.alloc(6)
+    a.writeUIntBE(this.got, 0, 6)
+    const c = createCipheriv('aes-256-gcm', this.out, this.iv(this.nOut++)), x = Buffer.concat([c.update(Buffer.concat([a, ...this.q])), c.final(), c.getAuthTag()])
+    this.q = []; this.size = 0; this.sent += x.length
+    this.raw.send(x)
+  }
+  /** A block from the relay. */
+  take(d: Buffer) {
+    if (this.readyState !== 1) return
+    if (!this.in) {
+      if (d.length !== SALT) { this.terminate(); return }
+      const s = this.as === 'station' ? [this.salt, d] : [d, this.salt], k = (w: string) => Buffer.from(hkdfSync('sha256', this.key, Buffer.concat(s), `hamdesk relay ${w}`, 32))
+      this.in = k(this.as === 'station' ? 'guest' : 'station'); this.out = k(this.as)
+      this.flush(); return
+    }
+    let p: Buffer
+    try {
+      const c = createDecipheriv('aes-256-gcm', this.in, this.iv(this.nIn++))
+      c.setAuthTag(d.subarray(-TAG)); p = Buffer.concat([c.update(d.subarray(0, -TAG)), c.final()])
+    } catch { if (this.nIn === 1) this.emit('error', new Error('wrong code')); this.terminate(); return }
+    this.got += d.length; this.seen = p.readUIntBE(0, 6)
+    for (let i = 6; i + 4 <= p.length;) {
+      const n = p.readUIntBE(i + 1, 3), bin = p[i] === 1
+      this.emit('message', p.subarray(i + 4, i + 4 + n), bin); i += 4 + n
+      if (this.readyState !== 1) return
+    }
+  }
+  /** The way is gone. */
+  lost() { if (this.readyState === 3) return; this.readyState = 3; clearTimeout(this.t); setImmediate(() => this.emit('close')) }
+  close() { if (this.readyState !== 1) return; this.flush(); this.raw.end(false); this.lost() }
+  terminate() { if (this.readyState !== 1) return; this.raw.end(true); this.lost() }
+}
+
+const dial = (at: string, pass: string, as: string) => new WebSocket(`${isOwn(at) ? 'ws' : 'wss'}://${at}/`, { handshakeTimeout: 10000, perMessageDeflate: false, maxPayload: 5 << 20, headers: { authorization: `Bearer ${pass}`, 'x-hamdesk': as } })
+
+/** Our way to a station through a relay. */
+export function viaRelay(at: string, pass: string, key: string): Pipe {
+  const w = dial(at, pass, 'guest'), p = new Pipe({ send: d => { if (w.readyState === 1) w.send(d) }, end: now => (now ? w.terminate() : w.close()), full: () => w.bufferedAmount }, key, 'guest')
+  w.on('open', () => p.hello()); w.on('message', (d, bin) => { if (bin) p.take(d as Buffer) })
+  w.on('error', e => p.emit('error', e)); w.on('close', () => p.lost())
+  return p
+}
+
+export interface RelayState { s: 'wait' | 'on' | 'no'; why?: string }
+/** The station's end. Stays at the relay and waits for someone to come. */
+export class RelayPost {
+  private w?: WebSocket
+  private t?: NodeJS.Timeout
+  private p: Pipe | null = null
+  private id = -1
+  private goes = 0
+  private dead = false
+  private heard = 0
+  private tick: NodeJS.Timeout
+  constructor(private at: string, private pass: string, private key: string, private join: (p: Pipe) => void, private tell: (s: RelayState) => void, private every = 20000) {
+    this.tick = setInterval(() => { const w = this.w; if (w?.readyState !== 1) return; if (Date.now() - this.heard > this.every * 2.2) w.terminate(); else w.send('p') }, every)
+    this.go()
+  }
+  private go() {
+    if (this.dead) return
+    const w = this.w = dial(this.at, this.pass, 'station')
+    let why = 'The relay does not answer yet'
+    w.on('open', () => { this.goes = 0; this.heard = Date.now(); this.tell({ s: 'on' }) })
+    w.on('error', e => { if (/\b403\b/.test(e.message)) why = 'This relay belongs to another station' })
+    w.on('message', (d, bin) => {
+      this.heard = Date.now()
+      if (bin) { this.p?.take(d as Buffer); return }
+      const m = d.toString().match(/^([ox]):(\d+)$/)
+      if (!m) return
+      if (m[1] === 'x') { if (+m[2] === this.id) this.drop(); return }
+      this.drop()
+      const id = this.id = +m[2], h = Buffer.alloc(4)
+      h.writeUInt32BE(id)
+      const p = this.p = new Pipe({ send: b => { if (w.readyState === 1) w.send(Buffer.concat([h, b])) }, end: () => { if (w.readyState === 1) w.send(`x:${id}`) }, full: () => w.bufferedAmount }, this.key, 'station')
+      p.hello(); this.join(p)
+    })
+    w.on('close', () => {
+      this.drop()
+      if (this.dead || this.w !== w) return
+      this.tell({ s: why.startsWith('This') ? 'no' : 'wait', why })
+      this.t = setTimeout(() => this.go(), Math.min(30000, 1000 * 2 ** Math.min(5, this.goes++)))
+    })
+  }
+  private drop() { const p = this.p; this.p = null; this.id = -1; p?.lost() }
+  close() { this.dead = true; clearTimeout(this.t); clearInterval(this.tick); const w = this.w; if (w?.readyState === 1) { w.close(); setTimeout(() => w.terminate(), 500).unref() } else w?.terminate(); this.drop() }
+}

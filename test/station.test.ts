@@ -14,6 +14,7 @@ import type { Rig } from '../src/server/rigs.ts'
 import { canWire, wire } from './fake/wire.ts'
 import type { LineKeyer } from '../src/server/keyer.ts'
 import { paddleBox } from './fake/paddle.ts'
+import { relay } from './fake/relay.ts'
 import { isPad } from '../src/server/link.ts'
 
 const open: (() => unknown)[] = []
@@ -30,7 +31,7 @@ const start = async (o: (s: Settings) => void = () => {}) => {
   return { r, h: r.hub, seen, rig: () => (r.hub.rigs[0] as Rig), last: (k: string) => seen.filter(x => x[0] === k).at(-1)?.[1] as unknown as Record<string, unknown>, set: (f: (s: Settings) => void) => { const n = structuredClone(r.hub.set); f(n); r.hub.api.setSettings(n) } }
 }
 const station = async (o: { send?: boolean; on?: (s: Settings) => void } = {}) => {
-  const p = ++port, x = await start(s => { s.station.call = 'VE7TXK'; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.audio.voiceOut = ['radio', '']; s.audio.digiOut = ['radio', '']; s.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }]; s.host = { on: true, port: p, key: '', send: o.send ?? true, in: '' }; o.on?.(s) })
+  const p = ++port, x = await start(s => { s.station.call = 'VE7TXK'; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.audio.voiceOut = ['radio', '']; s.audio.digiOut = ['radio', '']; s.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }]; s.host = { on: true, port: p, key: '', send: o.send ?? true, in: '', relay: '', pass: '' }; o.on?.(s) })
   await wait(() => x.h.host?.up)
   return { ...x, p, key: x.h.set.host.key }
 }
@@ -137,7 +138,7 @@ describe('station link', () => {
 
 describe('station settings', () => {
   it('reads its own codes only', () => {
-    expect(readCode(' ' + makeCode(8454, 'abc-DEF_1234567890') + '\n')).toEqual({ port: 8454, key: 'abc-DEF_1234567890' })
+    expect(readCode(' ' + makeCode(8454, 'abc-DEF_1234567890') + '\n')).toEqual({ port: 8454, key: 'abc-DEF_1234567890', relay: '', pass: '' })
     for (const x of ['', 'hamdesk-80-abcdefghijklmnopq', 'hamdesk-8454-short', 'http://x']) expect(readCode(x)).toBeNull()
   })
   it('puts everything back after', async () => {
@@ -245,6 +246,96 @@ describe('voice on the PTT line of the CW port', () => {
     x.h.api.holdTalk(true, 1); x.h.stopTx(1); expect(now()).toEqual({ dtr: false, rts: false })
     x.set(s => { s.keyers[0].kind = 'none' }); expect(x.h.api.ptt(1, true, 'Voice')).toMatchObject({ ok: false }); expect(x.rig().s.ptt).toBe(false)
   })
+})
+
+const PASS = 'test-relay-pass-0123456789'
+const meet = async (o: Parameters<typeof relay>[1] = {}) => { if (process.env.HAMDESK_RELAY) return null; const r = await relay(++port, o); open.push(() => r.close()); return r }
+const over = async (at: string, o: (s: Settings) => void = () => {}) => {
+  const s = await station({ on: x => { x.host.relay = at; x.host.pass = PASS; o(x) } })
+  await wait(() => (s.last('host') as { relay?: { s: string } }).relay?.s === 'on')
+  return s
+}
+const via = async (at: string, key: string, o: (s: Settings) => void = () => {}) => { const x = await start(s => { s.far.port = 1; s.far.key = key; s.far.relay = at; s.far.pass = PASS; useFar(s); o(s) }); return x }
+const AT = process.env.HAMDESK_RELAY ?? ''
+describe('through a relay', () => {
+  it('runs the radio, the sound and the sending', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), m = await via(at, s.key), got: Buffer[] = []
+    await wait(() => m.h.far?.up && m.rig()?.s.connected); expect(m.h.far!.s.by).toBe('relay')
+    m.h.toWindow = d => got.push(d)
+    m.h.api.freq(1, 'A', 14200000); m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.freqA === 14200000 && s.rig().s.mode === 'USB')
+    for (let i = 0; i < 100; i++) { s.h.sound(Buffer.concat([Buffer.from([RX, i]), Buffer.alloc(640, i)])); await nap(4) }
+    await wait(() => got.length === 100); expect(got.every((b, i) => b.length === 642 && b[1] === i && b[300] === i)).toBe(true)
+    await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt); voice(m); await wait(() => s.seen.some(x => x[0] === 'mic'))
+    await m.h.api.ptt(1, false, ''); await wait(() => !s.rig().s.ptt)
+    m.set(dropFar); await wait(() => !(s.last('host').guest))
+  })
+  it('stops sending when either end vanishes', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), m = await via(at, s.key)
+    await wait(() => m.h.far?.up && m.rig()?.s.connected); m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.mode === 'USB')
+    await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt)
+    if (r) r.jam(); else m.h.far!.close()
+    const t = Date.now(); await wait(() => !s.rig().s.ptt); expect(Date.now() - t).toBeLessThan(1500)
+  })
+  it('comes back when the relay does, and when the station does', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), m = await via(at, s.key)
+    await wait(() => m.h.far?.up)
+    if (r) { r.cut(); await wait(() => !m.h.far!.up); await wait(() => m.h.far!.up, 9000) }
+    s.set(x => { x.host.on = false }); await wait(() => m.h.far!.away, 9000); expect(m.h.far!.s.why).toContain('not online')
+    s.set(x => { x.host.on = true }); await wait(() => m.h.far!.up, 12000); expect(m.h.far!.s.by).toBe('relay')
+  }, 40000)
+  it('is learned over the tunnel and used from then on', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), m = await home(s.p, s.key)
+    await wait(() => m.h.far?.up && m.h.far.s.by === 'relay'); expect(m.h.set.far.relay).toBe(at)
+  })
+  it('falls back to the tunnel when the relay is down, without opening a window when the station is off', async () => {
+    const s = await station(), m = await start(x => { x.far.port = s.p; x.far.key = s.key; x.far.relay = `127.0.0.1:${++port}`; x.far.pass = PASS; useFar(x) })
+    await wait(() => m.h.far?.up); expect(m.h.far!.s.by).toBe('tunnel')
+  })
+  it('keeps out a wrong code and a wrong pass', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await via(at, 'x'.repeat(24)), b = await via(at, s.key, x => { x.far.pass = 'y'.repeat(24) })
+    await wait(() => a.h.far?.s.s === 'no' && b.h.far?.s.s === 'no'); expect(a.h.far!.s.why).toContain('code is wrong'); expect(s.last('host').guest).toBeFalsy()
+  })
+  it('shows the relay nothing and ends when a block was changed', async () => {
+    if (AT) return
+    const all: Buffer[] = []; let bad = false
+    const r = await meet({ spy: d => { all.push(Buffer.from(d)); if (bad) d[8] ^= 1; return d } }), s = await over(r!.at), m = await via(r!.at, s.key)
+    await wait(() => m.h.far?.up); await nap(300); const t = Buffer.concat(all).toString('latin1'); expect(t).not.toContain('Practice'); expect(t).not.toContain('VE7TXK')
+    let fell = false; m.h.far!.on('state', x => { if (x.s !== 'on') fell = true }); bad = true; await wait(() => fell)
+  })
+  it('sends few blocks', async () => {
+    if (AT) return
+    let n = 0
+    const r = await meet({ spy: d => { n++; return d } }), s = await over(r!.at), m = await via(r!.at, s.key)
+    await wait(() => m.h.far?.up); n = 0; const t = Date.now()
+    while (Date.now() - t < 2000) { s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640)])); await nap(20) }
+    expect(n).toBeLessThan(60)
+  })
+})
+it('the code can carry the relay', () => {
+  expect(readCode(makeCode(8454, 'abc-DEF_1234567890', 'a.b.workers.dev', PASS))).toEqual({ port: 8454, key: 'abc-DEF_1234567890', relay: 'a.b.workers.dev', pass: PASS })
+})
+
+describe('connecting by itself', () => {
+  it('uses the tunnel when the direct address does not answer, without asking for a window', async () => {
+    const st = await station(), x = await start(); let n = 0; x.h.openTunnel = () => { n++ }
+    x.set(s => { s.far.port = st.p; s.far.key = st.key; s.far.host = 'localhost.invalid'; s.far.rustdesk = '123456789'; useFar(s) })
+    await wait(() => x.h.far?.up, 9000); expect(x.h.far!.s.by).toBe('tunnel'); expect(n).toBe(0)
+  }, 15000)
+  it('takes the station details on a new copy, and leaves a set up one alone', async () => {
+    const st = await station({ on: s => { s.station.grid = 'CN89'; s.station.name = 'Test' } }), a = await home(st.p, st.key)
+    expect(a.h.set.station).toMatchObject({ call: 'VE7TXK', grid: 'CN89', name: 'Test' }); expect(a.h.set.setupDone).toBe(true); a.set(dropFar)
+    const b = await start(s => { s.station.call = 'VE7ABC'; s.far.port = st.p; s.far.key = st.key; useFar(s) }); await wait(() => b.h.far?.up && b.h.set.rigs[0].name === 'Practice'); expect(b.h.set.station.call).toBe('VE7ABC')
+  })
+  it('comes back alone after both ends restart', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), up = (d: string) => serve({ dir: d, ui: 'src/ui', data: 'data', version: '0.0.1' }), d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), p = ++port
+    open.push(() => { for (const d of [dir, d2]) fs.rmSync(d, { recursive: true, force: true }) })
+    let a = await up(dir), b = await up(d2)
+    const s = structuredClone(a.hub.set); s.udpIn = s.wsjt.on = s.wsjt.rigctl = false; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.host = { on: true, port: p, key: '', send: true, in: '', relay: '', pass: '' }; a.hub.api.setSettings(s)
+    const t = structuredClone(b.hub.set); t.udpIn = t.wsjt.on = t.wsjt.rigctl = false; t.far.port = p; t.far.key = a.hub.set.host.key; t.far.mic = 'mymic'; useFar(t); b.hub.api.setSettings(t)
+    await wait(() => b.hub.far?.up); await b.close(); await a.close()
+    b = await up(d2); await nap(700); a = await up(dir); open.push(() => a.close(), () => b.close())
+    await wait(() => b.hub.far?.up && b.hub.rigs[0]?.s.connected, 9000); expect(b.hub.set.far.mic).toBe('mymic'); expect(b.hub.far!.s.send).toBe(true)
+  }, 20000)
 })
 
 describe('the tunnel', () => {

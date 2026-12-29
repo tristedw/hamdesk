@@ -32,6 +32,7 @@ import { wsFreeText, wsHalt, wsHighlight, wsReply, type RawDecode } from '../cor
 import { HoldKey } from './holdkey.ts'
 import { RemoteMic } from './remotemic.ts'
 import { Host } from './host.ts'
+import { isOwn, RelayPost } from './relay.ts'
 import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
 import { Paddle, canPaddle } from './paddle.ts'
 import { PaddleBox } from './paddlebox.ts'
@@ -440,18 +441,19 @@ export class Hub {
 
   // ---- this radio for another computer
   host: Host | null = null
+  private post: RelayPost | null = null
   private hostState: HostState = { on: false, up: false, guest: '', since: 0 }
   private tellHost(p: Partial<HostState>) { this.hostState = { ...this.hostState, ...p }; this.emit('host', this.hostState); this.boxAim() }
   private snap(): Snap {
     const n = this.set.so === 'SO2R' ? 2 : 1, s = this.set
-    return { call: s.station.call, send: s.host.send, so: s.so, rigs: s.rigs.slice(0, n).map(c => ({ name: c.name, model: c.model, on: c.kind !== 'none' })), radios: this.radios().slice(0, n), panels: Array.from({ length: n }, (_, i) => this.panel(i + 1)), rotors: [...this.rotors.values()].map(r => ({ c: r.c, s: r.s, lines: r.lines })) }
+    return { call: s.station.call, me: s.station, relay: this.hostState.relay?.s === 'on' ? { at: s.host.relay, pass: s.host.pass } : undefined, send: s.host.send, so: s.so, rigs: s.rigs.slice(0, n).map(c => ({ name: c.name, model: c.model, on: c.kind !== 'none' })), radios: this.radios().slice(0, n), panels: Array.from({ length: n }, (_, i) => this.panel(i + 1)), rotors: [...this.rotors.values()].map(r => ({ c: r.c, s: r.s, lines: r.lines })) }
   }
   applyHost() {
-    this.host?.close(); this.host = null
+    this.host?.close(); this.host = null; this.post?.close(); this.post = null
     const h = this.set.host
-    this.tellHost({ on: h.on, up: false, guest: '', since: 0, why: undefined })
+    this.tellHost({ on: h.on, up: false, guest: '', since: 0, why: undefined, relay: undefined })
     if (!h.on || this.set.far.on) return
-    if (!h.key) { this.set = { ...this.set, host: { ...h, key: randomBytes(18).toString('base64url') } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
+    if (!h.key || (h.relay && !h.pass)) { const mk = () => randomBytes(18).toString('base64url'); this.set = { ...this.set, host: { ...h, key: h.key || mk(), pass: h.pass || mk() } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
     const a = this.api, sends = (nr: number, id: string) => { if ((this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && !this.set.host.send) throw new Error('The station only lets you listen') }
     this.host = new Host(h.port, this.set.host.key, {
       version: this.version, snap: () => this.snap(), send: () => this.set.host.send, limit: () => Math.min(600, Math.max(5, this.set.talk.limit)),
@@ -473,6 +475,7 @@ export class Hub {
         paddle: (nr: number, e: El, lead: number) => this.paddle(nr, e, lead),
       },
     }, e => this.alert('warn', e))
+    if (h.relay) { this.tellHost({ relay: { s: 'wait' } }); this.post = new RelayPost(h.relay, this.set.host.pass, this.set.host.key, p => this.host?.join(p), relay => { this.tellHost({ relay }); if (relay.s === 'on') this.host?.again() }) }
   }
   /** Sound blocks from our own window: the radio's sound for a guest, or ours for the station's radio. */
   sound(d: Buffer) { if (d[0] === RX) this.host?.rx(d); else this.far?.tx(d) }
@@ -488,16 +491,16 @@ export class Hub {
     this.far?.close(); this.far = null
     const c = this.set.far
     if (!c.on || !c.key) { this.emit('far', { s: 'off' }); return }
-    const f = this.far = new Far({ host: c.host || '127.0.0.1', port: c.port, key: c.key, name: this.name, version: this.version })
-    let was: FarState['s'] = 'wait', tries = 0, next = 0
+    const f = this.far = new Far({ relay: c.relay && c.pass ? { at: c.relay, pass: c.pass } : undefined, hosts: [...new Set([c.host || '127.0.0.1', '127.0.0.1'])], port: c.port, key: c.key, name: this.name, version: this.version })
+    let was: FarState['s'] = 'wait', tries = 0, next = isOwn(c.host || '127.0.0.1') && !c.relay ? 0 : Date.now() + 40000
     this.wasFront = 0
     f.on('state', s => {
       this.emit('far', s); this.boxAim()
       if (was === 'on' && s.s !== 'on') for (const nr of [1, 2]) this.farNo(nr, '')
       was = s.s
       // a tunnel that drops is opened again, less often each time and not forever
-      if (s.s === 'on') { if (Date.now() - this.wasFront < 60000) this.shell?.raise(); this.wasFront = 0; tries = 0; next = Date.now() + 8000 }
-      else if (s.shut && this.set.far.auto && this.set.far.rustdesk && Date.now() >= next && tries < TUNNEL.length) { next = Date.now() + TUNNEL[tries++]; try { this.openTunnel() } catch (e) { tries = TUNNEL.length; this.alert('warn', (e as Error).message) } }
+      if (s.s === 'on') { if (Date.now() - this.wasFront < 60000) this.shell?.raise(); this.wasFront = 0; tries = 0; next = Date.now() + (s.by === 'tunnel' ? 8000 : 40000) }
+      else if (s.shut && !f.away && this.set.far.auto && this.set.far.rustdesk && Date.now() >= next && tries < TUNNEL.length) { next = Date.now() + TUNNEL[tries++]; try { this.openTunnel() } catch (e) { tries = TUNNEL.length; this.alert('warn', (e as Error).message) } }
     })
     f.on('snap', x => { const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s) })
     f.on('halt', (nr, why) => this.farNo(nr, why)); f.on('why', w => this.alert('warn', w))
@@ -721,7 +724,7 @@ export class Hub {
     ui: (s: Partial<UiState>) => { Object.assign(this.ui, s); this.side(this.ui.active); this.radioUdp(false) },
     setSettings: (s: Settings) => {
       const o = this.set, d = (...k: (keyof Settings)[]) => k.some(x => JSON.stringify(o[x]) !== JSON.stringify(s[x]))
-      const rig = d('rigs', 'keyers', 'ptt', 'so', 'otrsp', 'lpt', 'footswitch') || JSON.stringify([o.digi.fsk, o.digi.baud, o.digi.engine, o.digi.mmtty]) !== JSON.stringify([s.digi.fsk, s.digi.baud, s.digi.engine, s.digi.mmtty]), cl = d('clusters', 'skimmerPort') || o.station.call !== s.station.call, nt = d('net'), rot = d('rotors', 'rotorShare'), far = JSON.stringify([o.far.on, o.far.host, o.far.port, o.far.key]) !== JSON.stringify([s.far.on, s.far.host, s.far.port, s.far.key]), host = far || JSON.stringify([o.host.on, o.host.port, o.host.key]) !== JSON.stringify([s.host.on, s.host.port, s.host.key]), aux = d('wsjt', 'digi', 'udpIn', 'bridge', 'udp', 'so'), st = d('station')
+      const rig = d('rigs', 'keyers', 'ptt', 'so', 'otrsp', 'lpt', 'footswitch') || JSON.stringify([o.digi.fsk, o.digi.baud, o.digi.engine, o.digi.mmtty]) !== JSON.stringify([s.digi.fsk, s.digi.baud, s.digi.engine, s.digi.mmtty]), cl = d('clusters', 'skimmerPort') || o.station.call !== s.station.call, nt = d('net'), rot = d('rotors', 'rotorShare'), far = JSON.stringify([o.far.on, o.far.host, o.far.port, o.far.key, o.far.relay, o.far.pass]) !== JSON.stringify([s.far.on, s.far.host, s.far.port, s.far.key, s.far.relay, s.far.pass]), host = far || JSON.stringify([o.host.on, o.host.port, o.host.key, o.host.relay]) !== JSON.stringify([s.host.on, s.host.port, s.host.key, s.host.relay]), aux = d('wsjt', 'digi', 'udpIn', 'bridge', 'udp', 'so'), st = d('station')
       const role = nt && JSON.stringify({ ...o.net, role: 0, block: 0, shareSpots: 0 }) === JSON.stringify({ ...s.net, role: 0, block: 0, shareSpots: 0 })
       this.set = merge(defaults(DEFAULTS), s)
       this.store.set('settings', this.set)
@@ -1009,6 +1012,6 @@ export class Hub {
 
   /** The window is gone, so nobody can let go of the button. */
   left() { if (this.talking && !this.hold?.up) this.talkEnd(); if (this.far) for (const nr of [1, 2]) if (this.txNow[nr - 1]) this.stopTx(nr) }
-  close() { this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
+  close() { this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
 }
 export type Api = Hub['api']
