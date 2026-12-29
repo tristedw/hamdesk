@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import type { RotorCfg } from '../../core/settings.ts'
 import { turnBy, wrap, type RotorAct, type RotorLine, type RotorState } from '../../core/rotor.ts'
 import { Link } from '../link.ts'
+import { Still } from './still.ts'
 
 /** let go of a held button for this long and the rotor stops, even if the window is gone */
 const HOLD = 1500
@@ -22,6 +23,8 @@ export abstract class Rotor extends EventEmitter<{ state: [RotorState]; log: [Ro
   private from = -1
   private asked = 0
   private last = ''
+  protected still = new Still()
+  private sum = NaN
   /** quiet for this long means offline */
   protected quiet = 6000
 
@@ -50,16 +53,20 @@ export abstract class Rotor extends EventEmitter<{ state: [RotorState]; log: [Ro
   log(m: string) { const x = { t: Date.now(), m }; this.lines = [...this.lines.slice(-59), x]; this.emit('log', x) }
   protected push() { const k = JSON.stringify(this.s); if (k === this.last) return; this.last = k; this.emit('state', this.s) }
   protected alive() { this.heard = Date.now(); this.s.online = true }
-  protected lost() { this.s.online = false; this.s.st = 'idle'; this.s.tgt = -1; this.from = -1; this.asked = 0; this.push() }
+  protected lost() { this.s.online = false; this.s.st = 'idle'; this.s.tgt = -1; this.from = -1; this.asked = 0; this.still.clear(); this.sum = NaN; this.push() }
 
   /** A heading from a controller that says nothing else. */
   protected at(deg: number) {
     const s = this.s, now = Date.now(), az = wrap(deg - this.c.offset)
     this.alive()
     const d = s.az < 0 || this.from < 0 ? 0 : turnBy(this.from, az)
-    s.az = az
+    // a parked rotor can read a degree either way, that is not a turn
+    const way = s.st === 'cw' ? 1 : s.st === 'ccw' ? -1 : 0, go = way ? d * way >= 1 || d * way <= -3 : Math.abs(d) >= (this.asked ? 1 : 3)
     if (this.from < 0) this.from = az
-    else if (Math.abs(d) >= 1) { this.from = az; this.moved = now; if (!s.fault) s.msg = 'Turning'; s.st = d > 0 ? 'cw' : 'ccw' }
+    else if (go) { this.from = az; this.moved = now; if (!s.fault) s.msg = 'Turning'; s.st = d > 0 ? 'cw' : 'ccw' }
+    // counts on past north, so the average does not break there
+    this.sum = Number.isNaN(this.sum) ? az : this.sum + turnBy(wrap(this.sum), az)
+    s.az = wrap(this.still.next(this.sum, s.st === 'cw' ? 1 : s.st === 'ccw' ? -1 : 0, now))
     this.settle(now)
   }
   private settle(now: number) {

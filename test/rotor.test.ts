@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import type { RotorCfg } from '../src/core/settings.ts'
 import { callArea, compass, pad3, turnBy } from '../src/core/rotor.ts'
 import { RotorShare, makeRotor } from '../src/server/rotor/drivers.ts'
+import { Still } from '../src/server/rotor/still.ts'
 import type { Rotor } from '../src/server/rotor/base.ts'
 import { FakeRotor, type FakeKind } from './fake/rotors.ts'
 import { canWire, until, wire } from './fake/wire.ts'
@@ -19,6 +20,22 @@ const kids: { kill(): unknown }[] = []
 afterAll(() => { for (const p of kids) p.kill() })
 const near = (a: number, b: number, by: number) => Math.abs(turnBy(a, b)) <= by
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+it('holds the heading still when parked and follows a turn', () => {
+  const n = [0, 1, -1, 1, 0, -1, 0, 1, 1, -1, 0, -1], s = new Still(), seen = new Set<number>()
+  let t = 0
+  for (let i = 0; i < 400; i++) seen.add(Math.round(s.next(120 + n[i % n.length], 0, t += 200)))
+  expect([...seen]).toEqual([120])
+  // a turn is never far behind and never steps back
+  let was = 120
+  for (let i = 1; i <= 60; i++) { const v = s.next(120 + i * 1.2 + n[i % n.length], 1, t += 200); expect(v).toBeGreaterThanOrEqual(was); expect(near(v, 120 + i * 1.2, 1.1)).toBe(true); was = v }
+  for (let i = 0; i < 30; i++) was = s.next(191 + n[i % n.length], 0, t += 200)
+  expect(near(was, 191, 0.9)).toBe(true)
+  // moved by hand, then a slow drift
+  s.next(210, 0, t += 200); expect(s.next(210, 0, t += 200)).toBe(210)
+  for (let i = 0; i < 60; i++) was = s.next(212 + n[i % n.length], 0, t += 200)
+  expect(near(was, 212, 1)).toBe(true)
+})
 
 it('angles and call areas', () => {
   expect([turnBy(350, 10), turnBy(10, 350), pad3(359.7), pad3(-10), compass(200)]).toEqual([20, -20, '000', '350', 'SSW'])

@@ -3,6 +3,7 @@ import type { RotorCfg } from '../../core/settings.ts'
 import { MEM_KEYS, pad3, wrap, type RotorAct, type RotorMem } from '../../core/rotor.ts'
 import { Link } from '../link.ts'
 import { Rotor } from './base.ts'
+import { Still } from './still.ts'
 import { SimUno } from './sim.ts'
 
 interface Status { az: number; raw: number; adc: number; st: 'idle' | 'cw' | 'ccw' | 'wait'; mode: number; tgt: number; cal: number; ph: number; fault: number; err: number; msg: string }
@@ -10,12 +11,16 @@ interface Status { az: number; raw: number; adc: number; st: 'idle' | 'cw' | 'cc
 /** The Arduino controller on a G-450ADC (tristedw/rotor-controller). It works out motion, faults and calibration by itself, we show what it says. */
 abstract class Own extends Rotor {
   protected quiet = 3000
+  // the sensor counts about two for each degree
+  private pot = new Still(2)
   protected abstract cmd(c: string): void
   protected status(m: Status) {
     const s = this.s, off = this.c.offset, start = s.mem?.start
+    if (!s.online) this.pot.clear()
     this.alive()
+    const dir = m.st === 'cw' ? 1 : m.st === 'ccw' ? -1 : 0, raw = this.still.next(m.raw, dir), one = (n: number) => Math.round(n * 10) / 10
     if (m.fault && !s.fault) this.log(`Fault: ${m.msg}`)
-    Object.assign(s, { az: wrap(m.az - off), raw: m.raw, adc: m.adc, st: m.st, rawTgt: m.tgt >= 0 ? m.tgt : undefined, tgt: m.tgt >= 0 && start !== undefined ? wrap(start + m.tgt - off) : -1, cal: !!m.cal, ph: m.mode === 3 ? m.ph : 0, fault: !!m.fault, err: m.err, msg: m.msg })
+    Object.assign(s, { az: one(wrap(m.az - off + raw - m.raw)), raw: one(raw), adc: one(this.pot.next(m.adc, dir)), st: m.st, rawTgt: m.tgt >= 0 ? m.tgt : undefined, tgt: m.tgt >= 0 && start !== undefined ? wrap(start + m.tgt - off) : -1, cal: !!m.cal, ph: m.mode === 3 ? m.ph : 0, fault: !!m.fault, err: m.err, msg: m.msg })
   }
   protected mem(m: RotorMem) { this.alive(); this.s.mem = { fw: m.fw, range: m.range, start: m.start, leadcw: m.leadcw, leadccw: m.leadccw, runoff: m.runoff, stall: m.stall, maxrun: m.maxrun, dirdly: m.dirdly, margin: m.margin, db: m.db, ovl: m.ovl, avg: m.avg, tune: m.tune, filt: m.filt, pts: m.pts } }
   protected line(t: string) {
