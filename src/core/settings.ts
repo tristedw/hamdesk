@@ -21,6 +21,8 @@ export interface RigCfg {
   civ: number
   poll: number
   scope: boolean
+  /** voice comes from the computer, so sideband uses the radio's data mode and its data jack */
+  voiceData: boolean
   /** transverter offset in Hz added to the dial */
   offset: number
   filterWide: string
@@ -138,7 +140,7 @@ export interface Settings {
 }
 
 const port = (baud = 38400): PortCfg => ({ path: '', baud, data: 8, parity: 'none', stop: 1, dtr: 'off', rts: 'off' })
-export const rigCfg = (nr: number): RigCfg => ({ kind: 'none', model: '', name: nr === 1 ? 'Radio 1' : 'Radio 2', port: port(), host: '127.0.0.1', tcpPort: nr === 1 ? 4532 : 4533, civ: 0x94, poll: 200, scope: true, offset: 0, filterWide: '', filterNarrow: '' })
+export const rigCfg = (nr: number): RigCfg => ({ kind: 'none', model: '', name: nr === 1 ? 'Radio 1' : 'Radio 2', port: port(), host: '127.0.0.1', tcpPort: nr === 1 ? 4532 : 4533, civ: 0x94, poll: 200, scope: true, voiceData: false, offset: 0, filterWide: '', filterNarrow: '' })
 export const fskCfg = (): FskCfg => ({ kind: 'afsk', port: port(9600), line: 'RTS', ptt: 'none', keyPin: false })
 export const keyerCfg = (nr: 1 | 2): KeyerCfg => ({ kind: 'none', port: port(1200), line: 'DTR', pttLine: 'none', host: '127.0.0.1', tcpPort: 6789, out: nr, lead: 30, tail: 20, weight: 50, paddle: 'iambicB', swap: false, autospace: false, sidetone: 600, potMin: 15, potRange: 30, usePot: false, comp: 0, firstExt: 0 })
 

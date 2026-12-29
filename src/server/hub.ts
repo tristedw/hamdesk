@@ -191,7 +191,7 @@ export class Hub {
   // ---- hardware
   applyAll() { this.applyFar(); this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors(); this.applyPaddle() }
 
-  private putMode(nr: number, mode: string) { const r = this.rigs[nr - 1]; const g = group(mode); const m = mode === 'SSB' ? ssbMode(this.radios()[nr - 1].freqA) : mode; if (r) { const hw = g === 'DG' && m !== 'RTTY' ? this.set.digi.dataMode : m; const send = this.set.digi.engine === 'builtin' && this.set.digi.fsk[nr - 1].kind === 'afsk' && m === 'RTTY' && this.set.ptt[nr - 1] !== 'none' ? 'LSB' : hw; r.s.soft = send !== m ? [m, send] : undefined; r.setMode(send, g === 'DG' && (send === 'USB' || send === 'LSB')); this.emit('radio', r.s) } else { this.manual[nr - 1].mode = m; this.emit('radio', { ...this.manual[nr - 1] }) } }
+  private putMode(nr: number, mode: string) { const r = this.rigs[nr - 1]; const g = group(mode); const m = mode === 'SSB' ? ssbMode(this.radios()[nr - 1].freqA) : mode; if (r) { const hw = g === 'DG' && m !== 'RTTY' ? this.set.digi.dataMode : m; const send = this.set.digi.engine === 'builtin' && this.set.digi.fsk[nr - 1].kind === 'afsk' && m === 'RTTY' && this.set.ptt[nr - 1] !== 'none' ? 'LSB' : hw; r.s.soft = send !== m ? [m, send] : undefined; r.setMode(send, (g === 'DG' || (g === 'PH' && this.set.rigs[nr - 1].voiceData)) && (send === 'USB' || send === 'LSB')); this.emit('radio', r.s) } else { this.manual[nr - 1].mode = m; this.emit('radio', { ...this.manual[nr - 1] }) } }
   private autos: (AutoBand | null)[] = [null, null]
   private auto(nr: number, r: Rig) {
     return new AutoBand(r, {
@@ -398,6 +398,9 @@ export class Hub {
   private pttRaw(nr: number, on: boolean) { const r = this.rigs[nr - 1], p = this.set.ptt[nr - 1]; if (p === 'lpt') { this.lpt?.ptt(on); return } if (p === 'key') { const k = this.keyers[nr - 1]; if (k instanceof LineKeyer) k.hold(on); return } if (!r || p === 'none') return; if (p === 'cat') r.ptt(on); else r.line(p, on) }
   ptt(nr: number, on: boolean, mode: string): { ok: boolean; why?: string } {
     if (on) { const k = this.keyers[nr - 1], why = this.gate(nr, mode) || (this.set.ptt[nr - 1] === 'key' && !(k instanceof LineKeyer && k.hold(false)) ? 'PTT is set to the CW port, but that port is not open or has no PTT line. Check Settings, CW.' : ''); if (why) return { ok: false, why }; this.side(nr); this.ui.active = nr }
+    // someone may have turned the knob to plain sideband, then the radio would listen to its own mic
+    const r = this.rigs[nr - 1], m = r?.s.mode
+    if (on && this.set.rigs[nr - 1].voiceData && group(this.radios()[nr - 1].mode) === 'PH' && (m === 'USB' || m === 'LSB')) r!.setMode(m, true)
     this.pttRaw(nr, on); this.mark(nr, on, on ? mode : '')
     return { ok: true }
   }
@@ -453,7 +456,7 @@ export class Hub {
     const h = this.set.host
     this.tellHost({ on: h.on, up: false, guest: '', since: 0, why: undefined, relay: undefined })
     if (!h.on || this.set.far.on) return
-    if (!h.key || (h.relay && !h.pass)) { const mk = () => randomBytes(18).toString('base64url'); this.set = { ...this.set, host: { ...h, key: h.key || mk(), pass: h.pass || mk() } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
+    if (!h.key) { this.set = { ...this.set, host: { ...h, key: randomBytes(18).toString('base64url') } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
     const a = this.api, sends = (nr: number, id: string) => { if ((this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && !this.set.host.send) throw new Error('The station only lets you listen') }
     this.host = new Host(h.port, this.set.host.key, {
       version: this.version, snap: () => this.snap(), send: () => this.set.host.send, limit: () => Math.min(600, Math.max(5, this.set.talk.limit)),
@@ -475,7 +478,7 @@ export class Hub {
         paddle: (nr: number, e: El, lead: number) => this.paddle(nr, e, lead),
       },
     }, e => this.alert('warn', e))
-    if (h.relay) { this.tellHost({ relay: { s: 'wait' } }); this.post = new RelayPost(h.relay, this.set.host.pass, this.set.host.key, p => this.host?.join(p), relay => { this.tellHost({ relay }); if (relay.s === 'on') this.host?.again() }) }
+    if (h.relay && h.pass) { this.tellHost({ relay: { s: 'wait' } }); this.post = new RelayPost(h.relay, h.pass, this.set.host.key, p => this.host?.join(p), relay => { this.tellHost({ relay }); if (relay.s === 'on') this.host?.again() }) }
   }
   /** Sound blocks from our own window: the radio's sound for a guest, or ours for the station's radio. */
   sound(d: Buffer) { if (d[0] === RX) this.host?.rx(d); else this.far?.tx(d) }
@@ -724,7 +727,7 @@ export class Hub {
     ui: (s: Partial<UiState>) => { Object.assign(this.ui, s); this.side(this.ui.active); this.radioUdp(false) },
     setSettings: (s: Settings) => {
       const o = this.set, d = (...k: (keyof Settings)[]) => k.some(x => JSON.stringify(o[x]) !== JSON.stringify(s[x]))
-      const rig = d('rigs', 'keyers', 'ptt', 'so', 'otrsp', 'lpt', 'footswitch') || JSON.stringify([o.digi.fsk, o.digi.baud, o.digi.engine, o.digi.mmtty]) !== JSON.stringify([s.digi.fsk, s.digi.baud, s.digi.engine, s.digi.mmtty]), cl = d('clusters', 'skimmerPort') || o.station.call !== s.station.call, nt = d('net'), rot = d('rotors', 'rotorShare'), far = JSON.stringify([o.far.on, o.far.host, o.far.port, o.far.key, o.far.relay, o.far.pass]) !== JSON.stringify([s.far.on, s.far.host, s.far.port, s.far.key, s.far.relay, s.far.pass]), host = far || JSON.stringify([o.host.on, o.host.port, o.host.key, o.host.relay]) !== JSON.stringify([s.host.on, s.host.port, s.host.key, s.host.relay]), aux = d('wsjt', 'digi', 'udpIn', 'bridge', 'udp', 'so'), st = d('station')
+      const rig = d('rigs', 'keyers', 'ptt', 'so', 'otrsp', 'lpt', 'footswitch') || JSON.stringify([o.digi.fsk, o.digi.baud, o.digi.engine, o.digi.mmtty]) !== JSON.stringify([s.digi.fsk, s.digi.baud, s.digi.engine, s.digi.mmtty]), cl = d('clusters', 'skimmerPort') || o.station.call !== s.station.call, nt = d('net'), rot = d('rotors', 'rotorShare'), far = JSON.stringify([o.far.on, o.far.host, o.far.port, o.far.key, o.far.relay, o.far.pass]) !== JSON.stringify([s.far.on, s.far.host, s.far.port, s.far.key, s.far.relay, s.far.pass]), host = far || JSON.stringify([o.host.on, o.host.port, o.host.key, o.host.relay, o.host.pass]) !== JSON.stringify([s.host.on, s.host.port, s.host.key, s.host.relay, s.host.pass]), aux = d('wsjt', 'digi', 'udpIn', 'bridge', 'udp', 'so'), st = d('station')
       const role = nt && JSON.stringify({ ...o.net, role: 0, block: 0, shareSpots: 0 }) === JSON.stringify({ ...s.net, role: 0, block: 0, shareSpots: 0 })
       this.set = merge(defaults(DEFAULTS), s)
       this.store.set('settings', this.set)

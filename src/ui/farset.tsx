@@ -5,7 +5,7 @@ import { Part } from './part.tsx'
 import { Num, Txt, useDevs, type Set2 } from './settings.tsx'
 import { rpc } from './rpc.ts'
 import { useFarSound } from './far.ts'
-import { STATION, dropFar, makeCode, readCode, relayName, useFar } from '../core/station.ts'
+import { STATION, dropFar, makeCode, readCode, readRelay, useFar } from '../core/station.ts'
 import type { Settings } from '../core/settings.ts'
 import './farset.css'
 
@@ -46,6 +46,13 @@ function Home({ s, set }: { s: Settings; set: Set2 }) {
     {gaps > 0 && <p className="dim">{gaps} holes in the sound so far.</p>}</>
 }
 
+/** The pass is never shown again, only the address. */
+function RelaySet({ s, set }: { s: Settings; set: Set2 }) {
+  const h = s.host, st = useS(x => x.host.relay), [bad, setBad] = useState(false)
+  const put = (v: string) => { const r = readRelay(v); if (v === h.relay) return; setBad(!!v.trim() && !r); if (r || !v.trim()) set(x => { x.host.relay = r?.at ?? ''; x.host.pass = r?.pass ?? '' }) }
+  return <Fld l="Relay" w2 hint={bad ? 'Paste the whole line that the relay setup printed' : !h.relay ? 'Paste the line of your own relay here. No tunnel needed then' : st?.s === 'on' ? 'Connected. The other computer finds its way here by itself' : st?.why ?? 'Connecting'}><Txt v={h.relay} ph="Address and pass" set={put} /></Fld>
+}
+
 /** The radio is on this computer. */
 function Away({ s, set }: { s: Settings; set: Set2 }) {
   const h = s.host, st = useS(x => x.host), d = useDevs(), code = makeCode(h.port, h.key, h.relay, h.pass), copy = () => navigator.clipboard.writeText(code).then(() => toast('Code copied')).catch(fail)
@@ -59,7 +66,7 @@ function Away({ s, set }: { s: Settings; set: Set2 }) {
       <p className="dim">Sending stops within a second when the link drops, and after {s.talk.limit} seconds in any case.</p>
       <div className="form"><Fld l="Station code" w2 hint="Works like a password. Whoever has it and can reach this computer can use your radio."><input readOnly value={h.key ? code : ''} onFocus={e => e.target.select()} /></Fld>
         <Fld l="Radio sound comes in on"><Pick v={h.in} l={d.in} none="Same as recording" set={v => set(x => { x.host.in = v })} /></Fld>
-        <Fld l="Relay" hint={h.relay ? st.relay?.s === 'on' ? 'Connected. The other computer finds its way here by itself.' : st.relay?.why ?? 'Connecting' : 'Address of your HamDesk relay. No tunnel needed then'}><Txt v={h.relay} ph="hamdesk-relay.you.workers.dev" set={v => set(x => { x.host.relay = relayName(v) })} /></Fld>
+        <RelaySet s={s} set={set} />
         <Fld l="Port"><Num v={h.port} set={v => { if (v > 1023 && v < 65536) set(x => { x.host.port = Math.round(v) }) }} /></Fld></div>
       <div className="row wrap"><button className="b" onClick={copy}>Copy the code</button><button className="b" onClick={() => set(x => { x.host.key = '' })}>Make a new code</button></div>
       {h.send && !s.audio.voiceOut[0] && <p className="k-mult">Pick where voice plays to the radio in Sound, Voice messages. No voice goes out until then.</p>}

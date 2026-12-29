@@ -25,8 +25,8 @@ export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; /** n
 export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string } }
 
 export const makeCode = (port: number, key: string, relay = '', pass = '') => `hamdesk-${port}-${key}${relay && pass ? `@${relay}/${pass}` : ''}`
-/** A bare host name out of whatever was pasted, or empty. */
-export const relayName = (t: string) => t.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '').toLowerCase().match(/^[a-z\d.-]+(:\d+)?$/)?.[0] ?? ''
+/** The line a relay prints when it is set up: address/pass. */
+export function readRelay(t: string): { at: string; pass: string } | null { const m = t.trim().match(/^(?:\w+:\/\/)?([a-zA-Z\d.-]+(?::\d+)?)\/([\w-]{20,80})$/); return m && { at: m[1].toLowerCase(), pass: m[2] } }
 export function readCode(t: string): { port: number; key: string; relay: string; pass: string } | null {
   const m = t.trim().match(/^hamdesk-(\d{4,5})-([\w-]{16,64})(?:@([a-z\d.:-]+)\/([\w-]{20,80}))?$/)
   return m && +m[1] > 1023 && +m[1] < 65536 ? { port: +m[1], key: m[2], relay: m[3] ?? '', pass: m[4] ?? '' } : null

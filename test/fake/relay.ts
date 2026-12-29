@@ -1,13 +1,13 @@
 import http from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 
-/** Does what relay/worker.js does. Set HAMDESK_RELAY=host:port to test the real one. */
-export async function relay(port: number, o: { spy?: (d: Buffer) => Buffer } = {}) {
-  let own = '', st: WebSocket | null = null, g: WebSocket | null = null, id = 0, stuck = false
+/** Does what relay/worker.js does. For the real one: wrangler dev --var OWNER:<sha256 of the pass in the test>, then HAMDESK_RELAY=host:port. */
+export async function relay(port: number, pass: string, o: { spy?: (d: Buffer) => Buffer } = {}) {
+  const own = `Bearer ${pass}`
+  let st: WebSocket | null = null, g: WebSocket | null = null, id = 0, stuck = false
   const srv = http.createServer((_q, s) => { s.writeHead(426).end() }), wss = new WebSocketServer({ noServer: true })
   srv.on('upgrade', (q, sk, head) => {
     const no = (n: number) => sk.end(`HTTP/1.1 ${n} No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`), as = q.headers['x-hamdesk'], a = q.headers.authorization ?? ''
-    if (!own && as === 'station') own = a
     if (own !== a) return no(403)
     if (as === 'guest' && !st) return no(404)
     wss.handleUpgrade(q, sk, head, w => {

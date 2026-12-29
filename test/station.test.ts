@@ -8,12 +8,13 @@ import { serve, type Running } from '../src/server/http.ts'
 import { proof } from '../src/server/host.ts'
 import { Paddle } from '../src/server/paddle.ts'
 import { keyerCfg, rigCfg, type Settings } from '../src/core/settings.ts'
-import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, makeCode, readCode, useFar, type El } from '../src/core/station.ts'
+import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, makeCode, readCode, readRelay, useFar, type El } from '../src/core/station.ts'
 import { BLOCK, Even, toInt } from '../src/core/voice.ts'
 import type { Rig } from '../src/server/rigs.ts'
 import { canWire, wire } from './fake/wire.ts'
 import type { LineKeyer } from '../src/server/keyer.ts'
 import { paddleBox } from './fake/paddle.ts'
+import { Fake450 } from './fake/ft450.ts'
 import { relay } from './fake/relay.ts'
 import { isPad } from '../src/server/link.ts'
 
@@ -249,7 +250,7 @@ describe('voice on the PTT line of the CW port', () => {
 })
 
 const PASS = 'test-relay-pass-0123456789'
-const meet = async (o: Parameters<typeof relay>[1] = {}) => { if (process.env.HAMDESK_RELAY) return null; const r = await relay(++port, o); open.push(() => r.close()); return r }
+const meet = async (o: Parameters<typeof relay>[2] = {}) => { if (process.env.HAMDESK_RELAY) return null; const r = await relay(++port, PASS, o); open.push(() => r.close()); return r }
 const over = async (at: string, o: (s: Settings) => void = () => {}) => {
   const s = await station({ on: x => { x.host.relay = at; x.host.pass = PASS; o(x) } })
   await wait(() => (s.last('host') as { relay?: { s: string } }).relay?.s === 'on')
@@ -294,6 +295,8 @@ describe('through a relay', () => {
   it('keeps out a wrong code and a wrong pass', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await via(at, 'x'.repeat(24)), b = await via(at, s.key, x => { x.far.pass = 'y'.repeat(24) })
     await wait(() => a.h.far?.s.s === 'no' && b.h.far?.s.s === 'no'); expect(a.h.far!.s.why).toContain('code is wrong'); expect(s.last('host').guest).toBeFalsy()
+    const c = await station({ on: x => { x.host.relay = at; x.host.pass = 'z'.repeat(24) } }); await wait(() => (c.last('host') as { relay?: { s: string; why?: string } }).relay?.why?.includes('does not know'))
+    expect((s.last('host') as { relay?: { s: string } }).relay?.s).toBe('on')
   })
   it('shows the relay nothing and ends when a block was changed', async () => {
     if (AT) return
@@ -308,11 +311,36 @@ describe('through a relay', () => {
     const r = await meet({ spy: d => { n++; return d } }), s = await over(r!.at), m = await via(r!.at, s.key)
     await wait(() => m.h.far?.up); n = 0; const t = Date.now()
     while (Date.now() - t < 2000) { s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640)])); await nap(20) }
-    expect(n).toBeLessThan(60)
+    // a free relay takes 100000 a day, 20 of ours count as one
+    expect(n).toBeLessThan(40)
   })
 })
 it('the code can carry the relay', () => {
   expect(readCode(makeCode(8454, 'abc-DEF_1234567890', 'a.b.workers.dev', PASS))).toEqual({ port: 8454, key: 'abc-DEF_1234567890', relay: 'a.b.workers.dev', pass: PASS })
+})
+it('reads the line of a relay', () => {
+  expect(readRelay(` https://A.b.workers.dev/${PASS}\n`)).toEqual({ at: 'a.b.workers.dev', pass: PASS })
+  for (const x of ['', 'a.b.workers.dev', 'a.b.workers.dev/short', `a b/${PASS}`]) expect(readRelay(x)).toBeNull()
+})
+
+describe.skipIf(!canWire)('voice through the data jack', () => {
+  const real = async (voiceData: boolean) => {
+    const gear = new Fake450(), w = await wire(d => gear.feed(d), { byteMs: 0.28 }); open.push(() => w.close())
+    const s = await station({ on: x => { const c = x.rigs[0] = { ...rigCfg(1), kind: 'yaesu', model: 'Yaesu FT-450D', name: 'FT-450D', poll: 60, voiceData }; c.port = { ...c.port, path: w.path, baud: 38400, stop: 2 } } })
+    await wait(() => s.rig()?.s.connected); return { s, gear, m: await start(x => { x.far.port = s.p; x.far.key = s.key; useFar(x) }) }
+  }
+  it('picks data mode for sideband, and again when someone changed it at the radio', async () => {
+    const { s, gear, m } = await real(true); await wait(() => m.h.far?.up && m.rig()?.s.connected)
+    m.h.api.mode(1, 'USB'); await wait(() => gear.s.mode.A === 'USB' && gear.s.data); await wait(() => m.rig().s.mode === 'USB')
+    gear.s.data = false; await nap(400)
+    expect((await m.h.api.ptt(1, true, '')).ok).toBe(true); await wait(() => gear.s.ptt); expect(gear.s.data).toBe(true)
+    await m.h.api.ptt(1, false, ''); await wait(() => !gear.s.ptt); await wait(() => !s.rig().s.ptt)
+    m.h.api.mode(1, 'CW'); await wait(() => gear.s.mode.A === 'CW' && !gear.s.data)
+  })
+  it('stays plain sideband otherwise', async () => {
+    const { gear, m } = await real(false); await wait(() => m.h.far?.up && m.rig()?.s.connected)
+    m.h.api.mode(1, 'USB'); await wait(() => gear.s.mode.A === 'USB'); await nap(200); expect(gear.s.data).toBe(false)
+  })
 })
 
 describe('connecting by itself', () => {

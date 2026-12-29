@@ -115,7 +115,7 @@ export class RelayPost {
     const w = this.w = dial(this.at, this.pass, 'station')
     let why = 'The relay does not answer yet'
     w.on('open', () => { this.goes = 0; this.heard = Date.now(); this.tell({ s: 'on' }) })
-    w.on('error', e => { if (/\b403\b/.test(e.message)) why = 'This relay belongs to another station' })
+    w.on('error', e => { if (/\b403\b/.test(e.message)) why = 'This relay does not know this station. Paste its line again' })
     w.on('message', (d, bin) => {
       this.heard = Date.now()
       if (bin) { this.p?.take(d as Buffer); return }
@@ -125,7 +125,7 @@ export class RelayPost {
       this.drop()
       const id = this.id = +m[2], h = Buffer.alloc(4)
       h.writeUInt32BE(id)
-      const p = this.p = new Pipe({ send: b => { if (w.readyState === 1) w.send(Buffer.concat([h, b])) }, end: () => { if (w.readyState === 1) w.send(`x:${id}`) }, full: () => w.bufferedAmount }, this.key, 'station')
+      const p = this.p = new Pipe({ send: b => { if (w.readyState === 1) w.send(Buffer.concat([h, b])) }, end: () => { if (w.readyState === 1) w.send(`x:${id}`) }, full: () => w.bufferedAmount }, this.key, 'station', 60)
       p.hello(); this.join(p)
     })
     w.on('close', () => {
