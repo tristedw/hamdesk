@@ -10,13 +10,15 @@ export const useFarSound = create<{ level: number; mic: boolean; gaps: number; l
 const block = (kind: number, d: Float32Array) => { const i = toInt(d), b = new Uint8Array(2 + i.byteLength); b[0] = kind; b.set(new Uint8Array(i.buffer), 2); return b }
 
 // ---- hearing the station
+const NEED = 'hamdesk-far-ms'
 let rx: Promise<{ stream: MediaStream; node: AudioWorkletNode }> | null = null, re = new Resample(RATE, 48000)
 function speaker() {
   return (rx ??= (async () => {
     const c = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
     await c.audioWorklet.addModule('/far.js')
-    const node = new AudioWorkletNode(c, 'far', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] }), d = c.createMediaStreamDestination()
-    node.port.onmessage = e => useFarSound.setState({ gaps: e.data.gaps, late: e.data.ms })
+    const node = new AudioWorkletNode(c, 'far', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { ms: +(localStorage.getItem(NEED) ?? 0) || 120 } }), d = c.createMediaStreamDestination()
+    let need = 0
+    node.port.onmessage = e => { useFarSound.setState({ gaps: e.data.gaps, late: e.data.ms }); if (e.data.need !== need) { need = e.data.need; localStorage.setItem(NEED, String(need)) } }
     node.connect(d)
     if (c.state === 'suspended') await c.resume()
     return { stream: d.stream, node }

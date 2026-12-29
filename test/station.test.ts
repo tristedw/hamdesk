@@ -39,7 +39,7 @@ const pipe = async (to: number) => {
   const s = net.createServer(a => { const b = net.connect(to, '127.0.0.1'); for (const [x, y] of [[a, b], [b, a]]) { all.add(x); x.on('error', () => {}); x.on('data', d => (held ? jam.push(() => y.write(d)) : y.write(d))); x.on('close', () => { if (!held) y.destroy() }) } })
   const p = ++port
   await new Promise<void>(f => s.listen(p, '127.0.0.1', f)); open.push(() => { all.forEach(x => x.destroy()); s.close() })
-  return { p, hold: () => { held = true }, go: () => { held = false; jam.splice(0).forEach(f => f()) }, cut: () => all.forEach(x => x.destroy()) }
+  return { p, hold: () => { held = true }, go: () => { held = false; jam.splice(0).forEach(f => f()) }, cut: () => all.forEach(x => x.destroy()), shut: () => { s.close(); all.forEach(x => x.destroy()) } }
 }
 const home = async (p: number, key: string) => { const x = await start(s => { s.far.port = p; s.far.key = key; useFar(s) }); await wait(() => x.h.far?.up && x.rig()?.s.connected && x.h.set.rigs[0].name === 'Practice'); return x }
 const voice = (x: Awaited<ReturnType<typeof start>>, v = 0.1) => x.h.sound(Buffer.concat([Buffer.from([TX, 0]), Buffer.from(toInt(new Float32Array(BLOCK).fill(v)).buffer)]))
@@ -220,5 +220,32 @@ describe('paddle keyer on USB', () => {
     const b = await plug(); b.quiet = true
     const x = await start(s => { s.paddle.on = true; s.paddle.path = b.path }); await wait(() => String(x.last('paddle')?.why).includes('like the keyer'), 6000)
     b.quiet = false; await wait(() => x.last('paddle').s === 'on')
+  })
+})
+
+describe('the tunnel', () => {
+  it('is opened again when it drops, but not over and over', async () => {
+    const st = await station(), w = await pipe(st.p), m = await home(w.p, st.key); let n = 0
+    m.h.openTunnel = () => { n++ }; m.set(s => { s.far.rustdesk = '123456789' })
+    await nap(8100); expect(n).toBe(0)
+    w.shut(); await wait(() => n === 1, 5000); await nap(3500); expect(n).toBe(1)
+  }, 25000)
+})
+
+describe('sound over an uneven link', () => {
+  const run = (file: string, mins: number) => {
+    let P: any
+    new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', fs.readFileSync(file, 'utf8'))(class { port = { postMessage: (m: unknown) => { last = m }, onmessage: null as any } }, (_n: string, c: unknown) => { P = c }, 48000)
+    let last: any, stuck = 0
+    const p = new P({}), late: number[] = [], out = [[new Float32Array(128)]], x = new Float32Array(960).fill(0.1)
+    // blocks every 20 ms, held up now and then like a tunnel does, in order
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let i = 0; i < mins * 3000; i++) { if (rnd() < 1 / 1700) stuck = i * 20 + 110 + rnd() * 90; late.push(Math.max(i * 20 + rnd() * 25, stuck, late[i - 1] ?? 0)) }
+    for (let n = 0, i = 0; n * 128 / 48 < mins * 60000; n++) { while (i < late.length && late[i] <= n * 128 / 48) { p.port.onmessage({ data: x }); i++ } p.process([], out) }
+    return last
+  }
+  it('has few holes and stays close to live', () => {
+    const r = run('src/ui/public/far.js', 10)
+    expect(r.gaps).toBeLessThan(5); expect(r.need).toBeLessThan(260)
   })
 })

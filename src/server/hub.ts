@@ -65,6 +65,8 @@ interface UiState { focus: number; active: number; run: boolean[]; caption: stri
 /** marks a contact that came from the other logger, so it does not go back there */
 const EXT = 'bridge'
 
+/** wait after each try to open the tunnel, ms */
+const TUNNEL = [25000, 45000, 90000, 180000, 300000, 600000]
 const NOBOX: PaddleState = { s: 'off', v: {}, fw: 0, wait: 0, takes: false }
 export class Hub {
   store: Store
@@ -484,13 +486,14 @@ export class Hub {
     const c = this.set.far
     if (!c.on || !c.key) { this.emit('far', { s: 'off' }); return }
     const f = this.far = new Far({ host: c.host || '127.0.0.1', port: c.port, key: c.key, name: this.name, version: this.version })
-    let was: FarState['s'] = 'wait', asked = false
+    let was: FarState['s'] = 'wait', tries = 0, next = 0
     f.on('state', s => {
       this.emit('far', s); this.boxAim()
       if (was === 'on' && s.s !== 'on') for (const nr of [1, 2]) this.farNo(nr, '')
       was = s.s
-      if (s.shut && !asked && this.set.far.auto && this.set.far.rustdesk) { asked = true; this.openTunnel() }
-      if (s.s === 'on') asked = true
+      // a tunnel that drops is opened again, less often each time and not forever
+      if (s.s === 'on') { tries = 0; next = Date.now() + 8000 }
+      else if (s.shut && this.set.far.auto && this.set.far.rustdesk && Date.now() >= next && tries < TUNNEL.length) { next = Date.now() + TUNNEL[tries++]; try { this.openTunnel() } catch (e) { tries = TUNNEL.length; this.alert('warn', (e as Error).message) } }
     })
     f.on('snap', x => { const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s) })
     f.on('halt', (nr, why) => this.farNo(nr, why)); f.on('why', w => this.alert('warn', w))
@@ -504,7 +507,7 @@ export class Hub {
   openTunnel() {
     const id = this.set.far.rustdesk.replace(/\s/g, '')
     if (!/^[\w.@-]{3,60}$/.test(id)) throw new Error('Fill in the RustDesk ID of the station first')
-    const url = `rustdesk://port-forward/${id}`, [c, a] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
+    const url = `rustdesk://port-forward/${id}`, [c, a] = process.platform === 'darwin' ? ['open', ['-g', url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
     spawn(c, a, { stdio: 'ignore', detached: true }).on('error', () => this.alert('warn', 'RustDesk did not open. Open its tunnel by hand.')).unref()
   }
 

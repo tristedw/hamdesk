@@ -41,7 +41,7 @@ function Home({ s, set }: { s: Settings; set: Set2 }) {
     <Chk l="Keep the mic open, so the first word is not cut off" v={f.ready} set={v => set(x => { x.far.ready = v })} />
     <h3>Link</h3>
     <div className="form">{id}<Fld l="Paddle delay, ms" hint="Raise it if your CW breaks up"><Num v={f.buffer} set={v => set(x => { x.far.buffer = Math.min(1000, Math.max(50, v)) })} /></Fld><Fld l="Address" hint="Keep 127.0.0.1 for a tunnel"><Txt v={f.host} set={v => set(x => { x.far.host = v || '127.0.0.1' })} /></Fld></div>
-    <Chk l="Open the RustDesk tunnel when HamDesk starts" v={f.auto} set={v => set(x => { x.far.auto = v })} />
+    <Chk l="Open the RustDesk tunnel by itself, also when it drops" v={f.auto} set={v => set(x => { x.far.auto = v })} />
     {gaps > 0 && <p className="dim">{gaps} holes in the sound so far.</p>}</>
 }
 
