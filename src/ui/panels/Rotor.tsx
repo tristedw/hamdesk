@@ -162,13 +162,13 @@ function BeamMap({ s, others, go }: { s: RotorState; others: RotorState[]; go: (
         {P && <g transform={`translate(${P[0]} ${P[1]})`} className="pin"><circle r={9 / k} /><circle r={3 / k} className="dot" /></g>}
         <circle r={5 / k} className="qth" />
       </g>
-    </svg><div className="zoom"><button className="gb" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button><button className="gb" aria-label="Zoom out" onClick={() => zoom(1 / 1.6)}>−</button></div>{k > 1 && <button className="gb fit" onClick={() => setZ({ k: 1, x: 0, y: 0 })}>Whole map</button>}</div>
+    </svg><div className="zoom"><button className="b" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button><button className="b" aria-label="Zoom out" onClick={() => zoom(1 / 1.6)}>−</button></div>{k > 1 && <button className="b fit" onClick={() => setZ({ k: 1, x: 0, y: 0 })}>Whole map</button>}</div>
     <div className="mside">
-      <form onSubmit={e => { e.preventDefault(); find() }}><label>Point at<input value={q} placeholder="Call, grid or place" autoComplete="off" spellCheck={false} onChange={e => setQ(e.target.value)} /></label><button className="gb hot">Turn</button></form>
+      <form onSubmit={e => { e.preventDefault(); find() }}><label>Point at<input value={q} placeholder="Call, grid or place" autoComplete="off" spellCheck={false} onChange={e => setQ(e.target.value)} /></label><button className="b main">Turn</button></form>
       <p className="say" aria-live="polite">{say}</p>
       <div className="fact"><span>{show ? 'Under the cursor' : pin ? 'Pin' : 'Click the map to turn there. Shift click takes the long path.'}</span>
         {show ? <><b><D v={pad3(sb)} />°</b><span>{llToGrid(show[0], show[1])}, {km(distance(me, show))}, long path {pad3(sb + 180)}°</span></> : pin && <><b><D v={pad3(pb)} />°</b><span>{pin.name}, {km(distance(me, pin.ll))}</span></>}</div>
-      <div className="row"><button className="gb" disabled={!pin} onClick={() => pin && aim(pin)}>Short path</button><button className="gb" disabled={!pin} onClick={() => pin && aim(pin, true)}>Long path</button></div>
+      <div className="row"><button className="b" disabled={!pin} onClick={() => pin && aim(pin)}>Short path</button><button className="b" disabled={!pin} onClick={() => pin && aim(pin, true)}>Long path</button></div>
     </div>
   </section>
 }
