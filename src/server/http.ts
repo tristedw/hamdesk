@@ -63,7 +63,12 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
   })
   return new Promise((ok, no) => {
     let again = !!o.any && !!o.port
-    srv.on('error', e => { if (again) { again = false; srv.listen(0, '127.0.0.1') } else no(e) })
+    // right after an update the old one can hold the port a bit longer. A new port means new sound device ids, so wait for it
+    let goes = 0
+    srv.on('error', (e: NodeJS.ErrnoException) => {
+      if (again && e.code === 'EADDRINUSE' && goes++ < 10) setTimeout(() => srv.listen(o.port, '127.0.0.1'), 400)
+      else if (again) { again = false; srv.listen(0, '127.0.0.1') } else no(e)
+    })
     srv.on('listening', () => {
       port = (srv.address() as { port: number }).port
       ok({ url: `http://127.0.0.1:${port}/?t=${token}`, port, hub, close: () => new Promise<void>(f => { hub.close(); for (const w of socks) w.terminate(); srv.close(() => f()); srv.closeAllConnections() }).then(() => portsClosed()) })

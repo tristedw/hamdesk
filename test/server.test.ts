@@ -179,7 +179,15 @@ it('keeps its port, and takes another when it is in use', async () => {
   const c = await serve({ dir: d(), ui: '.', data: 'data', version: 't', port: a.port, any: true })
   expect(c.port).toBe(a.port)
   await b.close(); await c.close()
-})
+}, 15000)
+it('waits for its port when the old app is slow to let go', async () => {
+  const d = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hd-'))
+  const a = await serve({ dir: d(), ui: '.', data: 'data', version: 't' })
+  setTimeout(() => a.close(), 900)
+  const b = await serve({ dir: d(), ui: '.', data: 'data', version: 't', port: a.port, any: true })
+  expect(b.port).toBe(a.port)
+  await b.close()
+}, 15000)
 
 it('finds virtual ports in the Windows registry', () => {
   const t = '\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM\r\n    \\Device\\Silabser0    REG_SZ    COM3\r\n    \\Device\\com0com10    REG_SZ    COM5\r\n\r\n'
