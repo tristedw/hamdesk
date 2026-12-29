@@ -1,0 +1,9 @@
+import { build } from 'esbuild'
+import fs from 'node:fs'
+const common = { bundle: true, platform: 'node', target: 'node22', format: 'cjs', external: ['electron', 'original-fs', 'serialport', 'bufferutil', 'utf-8-validate'], logLevel: 'warning', logOverride: { 'empty-import-meta': 'silent' }, loader: { '.json': 'json' } }
+await build({ ...common, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.cjs' })
+await build({ ...common, entryPoints: ['src/main/swapper.ts'], outfile: 'dist/swap.cjs' })
+await build({ ...common, entryPoints: ['src/main/server.ts'], outfile: 'dist/server.cjs' })
+fs.mkdirSync('dist/data', { recursive: true })
+fs.copyFileSync('data/bigcty.json', 'dist/data/bigcty.json')
+fs.copyFileSync('native/hdwin.exe', 'dist/hdwin.exe')
