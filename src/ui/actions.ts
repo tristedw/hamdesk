@@ -1,3 +1,4 @@
+import { power } from './power.tsx'
 import { get, dlg, put, two, setCfg, toast, fail, radioNr, bandAt, freq, modeAt, setEn, radio, vfoOf } from './store.ts'
 import * as pile from './pileup.ts'
 import * as L from './logic.ts'
@@ -97,6 +98,7 @@ add('Tune', 'needupo', 'Previous in the Needed panel, other radio', 'Alt+Shift+B
 add('Tune', 'anymult', 'Next new mult on any band', 'Alt+Shift+ArrowUp', () => L.nextSpot(i(), 1, true, true))
 add('Tune', 'seekup', 'Seek the next signal up', 'Alt+ArrowUp', () => seek(i(), 1), { words: 'scan find' })
 add('Tune', 'seekdn', 'Seek the next signal down', 'Alt+ArrowDown', () => seek(i(), -1), { words: 'scan find' })
+add('Tune', 'power', 'Turn the radio on or off', '', () => { if (get().panels[nr() - 1]?.menu) power(nr()); else toast('This radio can not be switched from a computer') }, { words: 'power' })
 add('Tune', 'sweep', 'Sweep the band and mark every signal', '', () => { panels.open('control'); seek(i(), 1, true) }, { words: 'scan scope' })
 add('Tune', 'up', 'Tune up', 'ArrowUp', () => L.step(i(), 1), { entry: true })
 add('Tune', 'down', 'Tune down', 'ArrowDown', () => L.step(i(), -1), { entry: true })

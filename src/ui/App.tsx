@@ -23,6 +23,7 @@ import * as P from './panels/info.tsx'
 import { CwRead } from './panels/CwRead.tsx'
 import * as Q from './panels/more.tsx'
 import { Dialogs } from './dialogs.tsx'
+import { PowerKey } from './power.tsx'
 import { UpdateLamp, useUpdateNews } from './update.tsx'
 const MapPanel = lazy(() => import('./panels/Map.tsx'))
 const RotorPanel = lazy(() => import('./panels/Rotor.tsx').then(m => ({ default: m.RotorPanel })))
@@ -80,7 +81,8 @@ function Top() {
     <div className="lamps">
       <UpdateLamp />
       {tx.nr > 0 && <span className="lamp tx cut" style={{ maxWidth: 190 }}><i />{tx.text}</span>}
-      {set.rigs.slice(0, nr).map((c, i) => c.kind !== 'none' && <Lamp key={i} on={!!radios[i]?.connected} bad={!radios[i]?.connected} l={nr > 1 ? `Radio ${i + 1}` : 'Radio'} t={radios[i]?.connected ? `${c.name} is connected` : radios[i]?.error || 'The radio is not answering'} go={() => dlg('settings', 'radio')} />)}
+      {set.rigs.slice(0, nr).map((c, i) => c.kind !== 'none' && <Lamp key={i} on={!!radios[i]?.connected} bad={!radios[i]?.connected} l={nr > 1 ? `Radio ${i + 1}` : 'Radio'} t={radios[i]?.connected ? `${c.name} is connected` : radios[i]?.error || (radios[i]?.power ? 'The radio is off' : 'The radio is not answering')} go={() => dlg('settings', 'radio')} />)}
+      {[1, 2].slice(0, nr).map(n => <PowerKey key={n} nr={n} name={nr > 1 ? `radio ${n}` : 'radio'} />)}
       {set.rigs[0].kind === 'none' && <Lamp on={false} l="No radio" t="Set up a radio" go={() => dlg('settings', 'radio')} />}
       {set.rotors.map(c => c.kind !== 'none' && <Lamp key={c.id} on={rot[c.id] !== undefined} bad={rot[c.id] === undefined} l={`${c.name} ${rot[c.id] === undefined ? '' : pad3(rot[c.id])}`} t={rot[c.id] === undefined ? `${c.name} is not answering` : `${c.name} points at ${rot[c.id]}`} go={() => panels.open('rotor')} />)}
       {set.clusters.some(c => c.on) && <Lamp on={nodes.some(n => n.up)} bad={!nodes.some(n => n.up)} l="Cluster" t={nodes.map(n => `${n.name}: ${n.up ? 'connected' : n.error || 'trying'}`).join('\n')} go={() => panels.open('cluster')} />}

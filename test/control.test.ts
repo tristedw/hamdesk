@@ -120,6 +120,33 @@ describe.skipIf(!canWire)('FT-450D panel', () => {
     const r = await run({ sweep: true, hi: 14020000 }, [[14005000, 150], [14013000, 200]], 14003000), pts = r.say.flatMap(x => x.pts)
     expect(r.gear.s.A).toBe(14003000); expect(peaks(pts, 12).map(p => Math.round(p.f / 1000))).toEqual([14005, 14013]); await r.stop()
   }, 60000)
+  it.concurrent('a click during a sweep wins', async () => {
+    const r = await run({ sweep: true, hi: 14060000 }, [], 14003000, (s, _g, rig) => setTimeout(() => { s.leave(); rig.setFreq('A', 14041000) }, 1200))
+    await until(() => false, 600); expect(r.end.on).toBe(false); expect(r.gear.s.A).toBe(14041000); expect(r.rig.s.freqA).toBe(14041000); await r.stop()
+  }, 60000)
+  it.concurrent('goes back to the VFO when it is showing a memory', async () => {
+    const { rig, gear, stop } = await start(); rig.recallMem(7); await until(() => gear.shown === 14285000); await until(() => false, 1500)
+    rig.setFreq('A', 14033000); expect(await until(() => gear.shown === 14033000, 1500)).toBe(true); await until(() => false, 1500); expect(gear.inMem).toBe(0)
+    rig.setFreq('A', 14034000); await until(() => false, 1500); expect(gear.shown).toBe(14034000); await stop()
+  }, 60000)
+  it.concurrent('turns off and on, needing the wake up command first', async () => {
+    const { rig, gear, stop } = await start(); gear.sleepy = true; await until(() => false, 500)
+    rig.power(false); expect(await until(() => !gear.on, 1000)).toBe(true); await until(() => false, 7000); expect(rig.s).toMatchObject({ connected: false, power: 'off' }); expect(rig.s.error).toBeUndefined()
+    rig.power(true); expect(rig.s.power).toBe('waking'); expect(await until(() => rig.s.connected, 9000)).toBe(true); expect(rig.s.power).toBeUndefined(); expect(gear.on).toBe(true)
+    rig.power(false); await until(() => !gear.on, 1000); await until(() => false, 3000); gear.on = true; expect(await until(() => rig.s.connected, 7000)).toBe(true)
+    rig.power(false); await until(() => !gear.on, 1000); gear.dead = true; rig.power(true); expect(await until(() => !!rig.s.error, 25000)).toBe(true); expect(rig.s.power).toBe('off'); await stop()
+  }, 60000)
+  it.concurrent('is not fooled by a radio that talks but does not listen', async () => {
+    const gear = new Fake450(); let deaf = false
+    const w = await wire(d => deaf ? [] : gear.feed(d)), m = RIGS.find(r => r.name === 'Yaesu FT-450D')!, c = { ...rigCfg(1), kind: m.kind, model: m.name, poll: 60 }; c.port = { ...c.port, path: w.path, baud: 38400 }
+    const rig = makeRig(1, c, m.x)!; await until(() => rig.s.connected && rig.s.freqA === 14025000); await until(() => false, 600)
+    const t = setInterval(() => w.send('SM0050;RM1050;'), 100), say: Omit<SeekState, 'nr'>[] = []
+    deaf = true; await new Seek(rig, opt({ sweep: true }), x => say.push(x)).run(); expect(say.at(-1)!.why).toMatch(/commands/); expect(say.flatMap(x => x.pts).length).toBeLessThan(4)
+    deaf = false; expect(await until(() => rig.s.connected && rig.s.freqA === gear.s.A, 9000)).toBe(true); await until(() => false, 500)
+    const at = gear.s.A; deaf = true; rig.setFreq('A', 14200000); expect(rig.s.freqA).toBe(14200000)
+    expect(await until(() => rig.s.freqA === at && !rig.s.connected, 7500)).toBe(true); expect(rig.s.error).toBeTruthy()
+    deaf = false; expect(await until(() => rig.s.connected, 9000)).toBe(true); clearInterval(t); rig.close(); await w.close()
+  }, 60000)
   it.concurrent('gives up on an empty band', async () => { const r = await run({ hi: 14010000 }, []); expect(r.end.why).toMatch(/No signal/); await r.stop() }, 60000)
   it.concurrent('lets go when the dial is turned', async () => { const r = await run({}, [], 14003000, (_s, g) => setTimeout(() => { const k = setInterval(() => { g.s.A = 14200000 }, 1); setTimeout(() => clearInterval(k), 1500) }, 700)); expect(r.end.why).toMatch(/dial/); await r.stop() }, 60000)
   it.concurrent('stops when the radio sends', async () => { const r = await run({}, [], 14003000, (_s, _g, rig) => setTimeout(() => rig.ptt(true), 500)); expect(r.end.why).toMatch(/sending/); await r.stop() }, 60000)

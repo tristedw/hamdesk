@@ -16,11 +16,18 @@ export class Fake450 implements Fake {
   /** the meter hangs a little unless AGC is fast */
   private hang = 0
   on = true
+  /** needs something on the line 1 to 2 seconds before the real power on */
+  sleepy = false
+  dead = false
+  private woke = 0
   /** the real one moves its dial this much between CW and sideband */
   pitch = 0
   private km: Record<string, string> = {}
   private txt = ''
-  private inMem = 0
+  inMem = 0
+  private memF = 0
+  /** what its own display says */
+  get shown() { return this.inMem ? this.memF : this.s[this.s.vfo] }
   feed(d: Buffer) { this.txt += d.toString('latin1'); const out: string[] = []; for (let i = this.txt.indexOf(';'); i >= 0; i = this.txt.indexOf(';')) { const m = this.txt.slice(0, i); this.txt = this.txt.slice(i + 1); if (!m) continue; const r = this.one(m); if (r !== undefined) out.push(r + ';') } return out }
   private meter() {
     const f = this.s[this.s.vfo], bw = this.s.mode[this.s.vfo] === 'CW' ? 300 : 1300
@@ -31,7 +38,11 @@ export class Fake450 implements Fake {
   }
   private one(m: string): string | undefined {
     const s = this.s, k = m.slice(0, 2), a = m.slice(2), z = (n: number, d: number) => String(Math.abs(n)).padStart(d, '0'), M: Record<string, string> = { LSB: '1', USB: '2', CW: '3', FM: '4', AM: '5', RTTY: '6', CWR: '7', RTTYR: '9' }, inv = Object.fromEntries(Object.entries(M).map(([x, y]) => [y, x])), no = () => { this.log.push('refused ' + m); return '?' }, other = s.vfo === 'A' ? 'B' : 'A'
-    if (!this.on) { if (m === 'PS1') this.on = true; return }
+    if (!this.on) {
+      const gap = Date.now() - this.woke; this.woke = Date.now()
+      if (m === 'PS1' && !this.dead && (!this.sleepy || (gap > 1000 && gap < 2000))) this.on = true
+      return
+    }
     if (k === 'ID') return 'ID0244'
     if (k === 'PS') { if (!a) return 'PS1'; if (a === '0') this.on = false; return }
     if (k === 'FA' || k === 'FB') { const v = k[1] as 'A' | 'B'; if (!a) return k + z(s[v], 8); if (!/^\d{8}$/.test(a)) return no(); s[v] = +a; return }
@@ -42,7 +53,7 @@ export class Fake450 implements Fake {
     if (m === 'SV') { [s.A, s.B] = [s.B, s.A]; return }
     if (m === 'VV') { s[other] = s[s.vfo]; return }
     if (m === 'VM') { this.inMem ^= 1; return }
-    if (k === 'IF') return a ? no() : `IF001${z(s[s.vfo], 8)}${s.rit < 0 ? '-' : '+'}${z(s.rit, 4)}${s.ritOn ? 1 : 0}0${M[s.mode[s.vfo]]}${this.inMem}0120`
+    if (k === 'IF') return a ? no() : `IF001${z(this.shown, 8)}${s.rit < 0 ? '-' : '+'}${z(s.rit, 4)}${s.ritOn ? 1 : 0}0${M[s.mode[s.vfo]]}${this.inMem}0120`
     if (m === 'RC') { s.rit = 0; return }
     if (/^R[UD]\d{4}$/.test(m)) { s.rit = (k === 'RU' ? 1 : -1) * +a; return }
     if (/^RT\d$/.test(m)) { s.ritOn = a === '1'; return }
@@ -56,7 +67,7 @@ export class Fake450 implements Fake {
     if (/^RI[0-7]$/.test(m)) return m + '0'
     if (k === 'MR') { const v = this.mem[+a]; return v ? 'MR' + a + v : no() }
     if (k === 'MW') { if (!/^\d{3}\d{8}[+-]\d{4}[01]0[1-9BC]0[012][0-4]\d[012]$/.test(a)) return no(); this.mem[+a.slice(0, 3)] = a.slice(3); return }
-    if (k === 'MC') { const v = this.mem[+a]; if (!v) return no(); s[s.vfo] = +v.slice(0, 8); s.mode[s.vfo] = inv[v[15]] ?? 'USB'; return }
+    if (k === 'MC') { const v = this.mem[+a]; if (!v) return no(); s[s.vfo] = this.memF = +v.slice(0, 8); this.inMem = 1; s.mode[s.vfo] = inv[v[15]] ?? 'USB'; return }
     if (k === 'EX') { const n = +a.slice(0, 3), v = this.menu[n]; if (v === undefined) return no(); if (a.length === 3) return 'EX' + a + v; if (a.length - 3 !== v.length) return no(); this.menu[n] = a.slice(3); return }
     if (/^(BU0|BD0|QS|QI|QR|CH[01]|PB[012])$/.test(m)) { this.log.push(m); return }
     for (const r of ['BP00', 'BP01', 'CO00', 'CO01', m.slice(0, 3), k]) if (r in this.reg && m.startsWith(r)) {

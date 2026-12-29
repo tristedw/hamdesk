@@ -95,22 +95,42 @@ export abstract class Rig extends EventEmitter<{ state: [RadioState]; scope: [Sc
     l.on('open', () => {
       this.s.connected = this.mute; this.s.error = undefined; this.seen = Date.now(); this.push(); this.onOpen()
       clearInterval(this.dog)
-      if (!this.mute) this.dog = setInterval(() => { if (Date.now() - this.seen > this.patience) { this.s.connected = false; this.s.error = quiet; this.push() } }, 1000)
+      if (!this.mute) this.dog = setInterval(() => { if (!this.s.power && Date.now() - this.seen > this.patience) { this.s.connected = false; this.s.error = quiet; this.push() } }, 1000)
     })
     l.on('close', w => { this.s.connected = false; this.s.error = w; clearInterval(this.timer); clearInterval(this.dog); this.push() })
     l.on('data', d => { try { this.onData(d) } catch (e) { this.emit('log', String(e)) } })
   }
   protected patience = 6000
   /** call this for every valid answer */
-  protected heard() { this.seen = Date.now(); if (!this.s.connected) { this.s.connected = true; this.s.error = undefined } }
+  protected heard() { this.seen = this.chat = Date.now(); if (!this.s.connected) { this.s.connected = true; this.s.error = undefined } }
   /** the radio said something just now */
-  protected get talking() { return Date.now() - this.seen < 2500 }
+  protected get talking() { return Date.now() - this.chat < 2500 }
+  /** something came in, but maybe the radio sent it without being asked */
+  protected chat = 0
   protected onOpen() {}
   protected onData(_d: Buffer) {}
   protected every(ms: number, f: () => void) { clearInterval(this.timer); this.timer = setInterval(f, ms) }
   get rx() { return this.s.vfo === 'A' ? this.s.freqA : this.s.freqB }
-  protected note(v: 'A' | 'B', hz: number) { if (hz < 10000) return; if (v === 'A') this.s.freqA = hz; else this.s.freqB = hz }
-  setFreq(v: 'A' | 'B', hz: number) { this.hold = Date.now() + 250; this.note(v, hz); this.push() }
+  /** what the radio itself said last */
+  private said: { A?: number; B?: number } = {}
+  private sure?: NodeJS.Timeout
+  private put = 0
+  protected note(v: 'A' | 'B', hz: number, ours = false) { if (hz < 10000) return; if (!ours) this.said[v] = hz; if (v === 'A') this.s.freqA = hz; else this.s.freqB = hz }
+  setFreq(v: 'A' | 'B', hz: number) { this.hold = Date.now() + 250; this.note(v, hz, true); this.push(); this.check(v) }
+  /** We show a new frequency at once. If the radio then says nothing at all, go back to the one it last had. */
+  private check(v: 'A' | 'B') {
+    this.put = Date.now()
+    if (this.sure) return
+    const t = this.put
+    this.sure = setTimeout(() => {
+      this.sure = undefined
+      const was = this.said[v]
+      // more were set while waiting, look at those too
+      if (this.seen >= t && this.put > this.seen) return this.check(v)
+      if (this.seen >= t || was === undefined || this.s.power) return
+      this.note(v, was); this.s.connected = false; this.s.error = 'The radio does not take commands, trying the port again'; this.push()
+    }, 3000)
+  }
   setMode(m: string, _data = false) { this.s.mode = m; this.push() }
   setSplit(on: boolean) { this.s.split = on; this.push() }
   setVfo(v: 'A' | 'B') { this.s.vfo = v; this.push() }
@@ -141,7 +161,7 @@ export abstract class Rig extends EventEmitter<{ state: [RadioState]; scope: [Sc
   raw(t: string | Uint8Array) { this.link?.write(t) }
   line(w: 'DTR' | 'RTS', on: boolean) { this.link?.line(w, on) }
   getLink() { return this.link }
-  close() { clearInterval(this.timer); clearInterval(this.dog); this.link?.close(); this.removeAllListeners() }
+  close() { clearInterval(this.timer); clearInterval(this.dog); clearTimeout(this.sure); this.link?.close(); this.removeAllListeners() }
 }
 
 export const serialOrTcp = (c: RigCfg) => new Link(c.port.path.startsWith('tcp:') ? { tcp: { host: c.port.path.slice(4).split(':')[0], port: +c.port.path.split(':').at(-1)! } } : { serial: c.port })

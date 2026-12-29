@@ -7,6 +7,7 @@ import { qsy, autoMode, setMode, spotOk, typeCall } from '../logic.ts'
 import { SEEK, pass, seek, seekRange, seekStop, type SeekCfg } from '../seek.ts'
 import { rpc } from '../rpc.ts'
 import { Talk } from '../talk.tsx'
+import { PowerKey } from '../power.tsx'
 
 type Tab = 'knobs' | 'mem' | 'menu'
 export default function Control() {
@@ -15,15 +16,10 @@ export default function Control() {
   if (kind === 'none') return <div className="p"><Void act="Set up a radio" run={() => dlg('settings', 'radio')}>Connect a radio and all its knobs show up here.</Void></div>
   const t = (tab === 'mem' && !p?.mem) || (tab === 'menu' && !p?.menu) ? 'knobs' : tab
   return <div className="p rc">
-    {(p?.mem || both) && <div className="bar">{both && <b>{r.name || `Radio ${nr}`}</b>}{p?.mem && <Seg label="Show" v={t} o={[['knobs', 'Controls'], ['mem', 'Memories'], ['menu', 'Radio menu']]} set={setTab} />}<span className="grow" />{p?.menu && <Power nr={nr} on={r.connected} />}</div>}
-    {!r.connected && <p className="rc-off" role="status">{r.error || 'The radio is not answering.'} <button className="plain k-qso" onClick={() => dlg('settings', 'radio')}>Check the port</button></p>}
+    {(p?.mem || both) && <div className="bar">{both && <b>{r.name || `Radio ${nr}`}</b>}{p?.mem && <Seg label="Show" v={t} o={[['knobs', 'Controls'], ['mem', 'Memories'], ['menu', 'Radio menu']]} set={setTab} />}<span className="grow" />{!r.connected && <PowerKey nr={nr} />}</div>}
+    {!r.connected && <p className="rc-off" role="status">{r.power === 'waking' ? 'Turning the radio on.' : r.error || (r.power === 'off' ? 'The radio is off.' : 'The radio is not answering.')} {!r.power && <button className="plain k-qso" onClick={() => dlg('settings', 'radio')}>Check the port</button>}</p>}
     <div className={'scroll pad' + (h < 560 ? ' low' : '') + (w >= 1280 ? ' wide' : '')} ref={ref}>{t === 'knobs' ? <Knobs i={i} nr={nr} spec={p?.spec ?? []} w={w} h={h} /> : t === 'mem' ? <Memories key={nr} i={i} nr={nr} /> : <Menus key={nr} nr={nr} />}</div>
   </div>
-}
-function Power({ nr, on }: { nr: number; on: boolean }) {
-  const [ask, setAsk] = useState(false)
-  if (!on) return <button className="b sm" onClick={() => { rpc.power(nr, true).catch(fail) }}>Turn on</button>
-  return ask ? <Sure text="Switch the radio off?" yes="Turn off" run={() => { rpc.power(nr, false).catch(fail) }} end={() => setAsk(false)} /> : <button className="b sm" onClick={() => setAsk(true)}>Turn off</button>
 }
 function Sure({ text, yes, run, end }: { text: string; yes: string; run: () => void; end: () => void }) { return <span className="row" role="alertdialog" aria-label={text}><span>{text}</span><button className="b sm main" autoFocus onClick={() => { end(); run() }}>{yes}</button><button className="b sm" onClick={end}>Cancel</button></span> }
 

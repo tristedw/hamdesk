@@ -9,6 +9,8 @@ export class Seek {
   private why = 'Stopped'
   private at = 0
   constructor(private rig: Rig, private o: SeekOpt, private say: (s: Omit<SeekState, 'nr'>) => void) {}
+  /** Someone tuned somewhere else, so stop and stay there. */
+  leave() { this.at = 0; this.stop() }
   stop(why = 'Stopped') { if (!this.dead) { this.dead = true; this.why = why } }
 
   private set(f: number) { this.at = f; this.rig.setFreq(this.rig.s.vfo, f) }
@@ -54,10 +56,12 @@ export class Seek {
           if (this.dead) break
         }
         // someone turned the knob, let them have it
-        if (++n % 8 === 0) {
-          const off = async () => { const now = await rig.where(); return now !== null && rig.s.vfo === v && Math.abs(now - this.at) > Math.max(20, step / 2) }
+        if (++n % 8 === 0 || n === 1) {
+          let mute = 0
+          const off = async () => { const now = await rig.where(); if (now === null) mute++; return now !== null && rig.s.vfo === v && Math.abs(now - this.at) > Math.max(20, step / 2) }
           // some radios answer with the old frequency for a moment, so ask twice
           if (await off() && (await nap(150), await off())) { this.at = 0; this.stop('Stopped, the dial was moved'); break }
+          if (mute) { await nap(150); await off(); if (mute > 1 && !this.dead) { this.stop('Stopped, the radio does not take commands'); break } }
         }
         if (!o.sweep) {
           const lim = noise(seen) + o.over

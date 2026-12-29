@@ -606,7 +606,7 @@ export class Hub {
     freeNr: (band: string, n: number) => { const b = this.eng?.def.nrPerBand ? band : '*'; this.claims.delete(`${b}|${n}`); this.net?.all({ t: 'nr', band: b, n: -n }) },
     resetNr: () => { this.claims.clear() },
 
-    freq: (nr: number, vfo: 'A' | 'B', hz: number) => { this.seeks[nr - 1]?.stop(); const r = this.rigs[nr - 1]; if (!(hz > 0)) return; if (r) r.setFreq(vfo, Math.round(hz)); else { const m = this.manual[nr - 1]; if (vfo === 'A') m.freqA = hz; else m.freqB = hz; this.emit('radio', { ...m }) } },
+    freq: (nr: number, vfo: 'A' | 'B', hz: number) => { this.seeks[nr - 1]?.leave(); const r = this.rigs[nr - 1]; if (!(hz > 0)) return; if (r && !r.s.connected) throw new Error(r.s.power ? 'The radio is off' : r.s.error || 'The radio is not answering'); if (r) r.setFreq(vfo, Math.round(hz)); else { const m = this.manual[nr - 1]; if (vfo === 'A') m.freqA = hz; else m.freqB = hz; this.emit('radio', { ...m }) } },
     mode: (nr: number, mode: string) => { this.seeks[nr - 1]?.stop(); this.putMode(nr, mode); const r = this.rigs[nr - 1]; if (r) this.autos[nr - 1]?.hand(shownMode(r.s)) },
     /** Back to the mode of the band part, after one was picked by hand. */
     autoMode: (nr: number) => { this.autos[nr - 1]?.resume() },
@@ -626,7 +626,7 @@ export class Hub {
       const r = this.rig(nr), c = r.ctl(id)
       if (!c) return { ok: false, why: 'This radio does not have that' }
       if (c.tx) { const why = this.gate(nr, r.s.mode); if (why) return { ok: false, why } }
-      this.seeks[nr - 1]?.stop()
+      this.seeks[nr - 1]?.leave()
       return { ok: r.doCtl(id) }
     },
     seek: (nr: number, o: SeekOpt) => {
@@ -642,10 +642,14 @@ export class Hub {
     seekStop: (nr: number) => { this.seeks[nr - 1]?.stop() },
     memRead: async (nr: number, a: number, b: number) => { const r = this.rig(nr), out: MemCh[] = []; for (let n = a; n <= b; n++) { if (!r.s.connected) throw new Error('Lost the radio'); const m = await r.readMem(n); if (m) out.push(m) } return out },
     memWrite: (nr: number, m: MemCh) => this.rig(nr).writeMem(m),
-    memRecall: (nr: number, n: number) => { this.seeks[nr - 1]?.stop(); this.autos[nr - 1]?.land(); this.rig(nr).recallMem(n) },
+    memRecall: (nr: number, n: number) => { this.seeks[nr - 1]?.leave(); this.autos[nr - 1]?.land(); this.rig(nr).recallMem(n) },
     menuRead: async (nr: number, l: number[]) => { const r = this.rig(nr), out: Record<number, string> = {}; for (const n of l) { if (!r.s.connected) throw new Error('Lost the radio'); const v = await r.readMenu(n); if (v !== null) out[n] = v } return out },
     menuWrite: (nr: number, n: number, raw: string) => { const m = MENU450.find(x => x.n === n); if (!m || m.ro || !/^[+-]?\d+$/.test(raw)) throw new Error('That item can only be changed on the radio'); return this.rig(nr).writeMenu(n, raw) },
-    power: (nr: number, on: boolean) => this.rig(nr).power(on),
+    power: (nr: number, on: boolean) => {
+      const r = this.rig(nr)
+      if (!on && (r.s.ptt || this.txNow[nr - 1])) throw new Error('The radio is sending')
+      this.seeks[nr - 1]?.leave(); r.power(on)
+    },
     /** Looks for the radio by asking for its id at each speed. HamDesk lets go of its own ports first. */
     findRadio: async (nr: number, path: string) => {
       this.rigs[nr - 1]?.close(); this.rigs[nr - 1] = null

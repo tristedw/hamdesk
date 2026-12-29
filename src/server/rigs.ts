@@ -202,7 +202,8 @@ abstract class AsciiRig extends Rig {
       const j = this.q.cur
       if (/[?EO]$/.test(m) && m.length < 3) { this.heard(); if (j?.got) { this.answered(); j.got(null) } else if (j?.wait) { this.refused(j.out as string); this.answered() } continue }
       if (!m) continue
-      this.heard()
+      // some radios send meter readings and more without being asked, that does not mean they hear us
+      if (this.s.power || (j?.wait && !/^(SM|RM)/.test(m) && m.startsWith((j.out as string).slice(0, 2)))) this.heard(); else this.chat = Date.now()
       this.msg(m)
       if (j?.got) { if (m.startsWith((j.out as string).slice(0, -1))) { this.answered(); j.got(m) } }
       else if (j?.wait && m.startsWith((j.out as string).slice(0, 2))) this.answered()
@@ -324,6 +325,7 @@ export class YaesuRig extends AsciiRig {
   private cwT?: NodeJS.Timeout
   private wpm = 28
   protected onOpen() { this.q.clear(); this.every(this.cfg.poll, () => { if (!this.q.idle) return
+    if (this.s.power) { if (this.s.power === 'off' && Date.now() - this.txAt > 5000) { this.txAt = Date.now(); this.ask('FA;') } return }
     if (this.still) { if (Date.now() - this.txAt > 400) { this.txAt = Date.now(); this.ask('TX;') } return }
     const i = this.n++ % 7; this.ask(i === 1 ? 'FB;' : i === 2 ? 'MD0;' : i === 3 ? (this.st ? 'ST;' : 'FT;') : i === 4 ? 'TX;' : i === 5 ? 'VS;' : i === 6 ? 'IF;' : 'FA;'); this.extra() }) }
   private ft = false
@@ -337,9 +339,11 @@ export class YaesuRig extends AsciiRig {
     else if (/^TX\d$/.test(m)) this.s.ptt = m[2] !== '0'
     else if (/^AG0\d{3}$/.test(m)) this.heardAf(m)
     else if (/^VS\d$/.test(m)) this.s.vfo = m[2] === '1' ? 'B' : 'A'
-    else if (/^IF.{3}\d{8,9}[+-]\d{4}/.test(m)) { const i = 5 + this.dig; this.s.rit = +m.slice(i, i + 5); this.s.ritOn = m[i + 5] === '1' }
+    else if (/^IF.{3}\d{8,9}[+-]\d{4}/.test(m)) { const i = 5 + this.dig; this.s.rit = +m.slice(i, i + 5); this.s.ritOn = m[i + 5] === '1'; if (Date.now() >= this.hold) this.mem = this.rel && m[i + 8] === '1' }
   }
-  setFreq(v: 'A' | 'B', hz: number) { super.setFreq(v, hz); this.cmd(`F${v}${String(Math.round(hz)).padStart(this.dig, '0')};`, 'f') }
+  /** showing a memory, where a new VFO frequency would not be seen */
+  private mem = false
+  setFreq(v: 'A' | 'B', hz: number) { super.setFreq(v, hz); if (this.mem) { this.mem = false; this.hold = Date.now() + 600; this.cmd('VM;') } this.cmd(`F${v}${String(Math.round(hz)).padStart(this.dig, '0')};`, 'f') }
   setMode(m: string, data = false) { super.setMode(m); this.cmd(`MD0${data && m === 'LSB' ? '8' : data ? 'C' : YMr[m] ?? '2'};`, 'm') }
   setSplit(on: boolean) { super.setSplit(on); this.cmd(this.st ? `ST${on ? 1 : 0};` : this.rel ? `FT${on ? 1 : 0};` : on === (this.s.vfo === 'A') ? 'FT3;' : 'FT2;') }
   setVfo(v: 'A' | 'B') { super.setVfo(v); this.cmd(`VS${v === 'A' ? 0 : 1};`) }
@@ -394,7 +398,30 @@ export class Ft450Rig extends YaesuRig {
   readMenu(n: number) { return this.query('EX' + String(n).padStart(3, '0')).then(m => (m && /^[+-]?\d+$/.test(m) ? m : null)) }
   async writeMenu(n: number, raw: string) { this.cmd(`EX${String(n).padStart(3, '0')}${raw};`); return this.readMenu(n) }
   /** It needs one command to wake up and a second or so before the real one. */
-  power(on: boolean) { if (!on) return this.cmd('PS0;'); this.link?.write('PS1;'); setTimeout(() => this.link?.write('PS1;'), 1200) }
+  power(on: boolean) {
+    clearTimeout(this.pw)
+    this.q.clear()
+    if (!on) {
+      this.link?.write('PS0;')
+      this.deaf = Date.now() + 2500; this.s.power = 'off'; this.s.connected = false; this.s.error = undefined
+      return this.push()
+    }
+    this.s.power = 'waking'; this.s.error = undefined; this.push()
+    // other programs on a shared port can spoil the timing, so give it a few goes
+    let n = 0
+    const go = () => {
+      if (!this.s.power) return
+      if (++n > 4) { this.s.power = 'off'; this.s.error = 'The radio did not turn on. Check that it has power.'; return this.push() }
+      this.link?.write('PS1;')
+      this.pw = setTimeout(() => { this.link?.write('PS1;'); this.pw = setTimeout(() => { this.link?.write('FA;'); this.pw = setTimeout(go, 1500) }, 2500) }, 1200)
+    }
+    go()
+  }
+  private pw?: NodeJS.Timeout
+  /** the last few answers can still be on their way when it goes off */
+  private deaf = 0
+  protected heard() { if (this.s.power && Date.now() < this.deaf) return; this.s.power = undefined; super.heard() }
+  close() { clearTimeout(this.pw); super.close() }
 }
 
 // ---- Hamlib rigctld

@@ -478,7 +478,7 @@ export function command(i: number, split = false): boolean {
   const done = () => { wipe(i, true); return true }
   if (MODES.includes(t)) { const m = t === 'PSK' ? 'PSK31' : t; wipe(i, true); setMode(i, m); return true }
   const o = t.startsWith('/') && /^\/[+-]?[\d.,]+$/.test(t), f = parseFreq(o ? t.slice(1) : t, freq(i))
-  if (f) { wipe(i, true); if (o) rpc.freq(radioNr(i), vfoOf(i) === 'A' ? 'B' : 'A', f); else if (split) rpc.split(radioNr(i), true, f); else { setRun(i, false); qsy(i, f) } return true }
+  if (f) { wipe(i, true); if (o) rpc.freq(radioNr(i), vfoOf(i) === 'A' ? 'B' : 'A', f).catch(fail); else if (split) rpc.split(radioNr(i), true, f).catch(fail); else { setRun(i, false); qsy(i, f) } return true }
   const [, w, a = ''] = t.match(/^([A-Z]+)[:=]?(.*)$/) ?? []
   switch (w) {
     case 'WIPELOG': done(); dlg('wipelog'); return true
