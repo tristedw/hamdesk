@@ -25,6 +25,7 @@ import * as Q from './panels/more.tsx'
 import { Dialogs } from './dialogs.tsx'
 import { PowerKey } from './power.tsx'
 import { Guest } from './farset.tsx'
+import { Sounds } from './sounds.tsx'
 import { onPaddle, paddleOff } from './actions.ts'
 import { UpdateLamp, useUpdateNews } from './update.tsx'
 const MapPanel = lazy(() => import('./panels/Map.tsx'))
@@ -66,7 +67,7 @@ export function App() {
   useEffect(() => setAll(false), [guest])
   if (!ready) return <div className="void" style={{ paddingTop: '40vh', maxWidth: 'none' }}>{up ? 'Opening your logs' : 'Starting'}</div>
   return <div className={'app side-' + look.side}>
-    <Top />{look.side !== 'off' && <Side />}<div className="work">{look.dial !== 'off' && <Dials />}
+    <Top />{look.side !== 'off' && <Side />}<div className="work">{look.dial !== 'off' && <Dials />}<Sounds />
     {guest && !all ? <Guest show={() => setAll(true)} /> : <div className="dock"><DockviewReact className="dv" components={comps} defaultTabComponent={Tab} onReady={e => panels.bind(e.api)} /></div>}</div>
     <Dialogs /><Menu /><Toasts />
     {!up && <div className="offline" role="alert">Lost touch with the logger. Trying again.</div>}

@@ -38,7 +38,8 @@ function Home({ s, set }: { s: Settings; set: Set2 }) {
     <div className="row wrap">{st.s !== 'on' && <button className="b" disabled={!f.rustdesk} onClick={() => rpc.openTunnel().catch(fail)}>Open the tunnel</button>}<button className="b" onClick={() => set(dropFar)}>Disconnect and use my own radio</button></div>
     <h3>Talking</h3>
     <div className="form"><Fld l="Microphone" hint={snd || undefined}><Pick v={f.mic} l={d.in} none="Default" set={v => set(x => { x.far.mic = v })} /></Fld><Fld l="Mic volume"><input type="range" min={0.1} max={4} step={0.1} value={f.gain} onChange={e => { const v = +e.target.value; set(x => { x.far.gain = v }) }} /></Fld><Fld l="Level"><Lvl /></Fld></div>
-    <Chk l="Keep the mic open, so the first word is not cut off" v={f.ready} set={v => set(x => { x.far.ready = v })} />
+    <Chk l="Keep the mic open, so its meter runs and the first word is not cut off" v={f.ready} set={v => set(x => { x.far.ready = v })} />
+    <Chk l="Even out my voice, so quiet words reach the radio too" v={f.even} set={v => set(x => { x.far.even = v })} />
     <h3>Link</h3>
     <div className="form">{id}<Fld l="Paddle delay, ms" hint="Raise it if your CW breaks up"><Num v={f.buffer} set={v => set(x => { x.far.buffer = Math.min(1000, Math.max(50, v)) })} /></Fld><Fld l="Address" hint="Keep 127.0.0.1 for a tunnel"><Txt v={f.host} set={v => set(x => { x.far.host = v || '127.0.0.1' })} /></Fld></div>
     <Chk l="Open the RustDesk tunnel by itself, also when it drops" v={f.auto} set={v => set(x => { x.far.auto = v })} />

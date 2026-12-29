@@ -276,6 +276,8 @@ export class LineKeyer extends Keyer {
     return me === this.id
   }
   private put(o: Lines) { this.link?.lines(o) }
+  /** Holds the PTT line for voice, the key line stays as it is. False when there is no such line. */
+  hold(on: boolean) { const p = this.cfg.pttLine; if (p === 'none' || p === this.cfg.line || !this.ok) return false; this.put(this.one(p, on)); return true }
   stop() { this.id++; this.pins?.halt({ ...this.link?.now, ...this.off }); Atomics.store(this.flag, 0, 1); Atomics.notify(this.flag, 0); this.flag = new Int32Array(new SharedArrayBuffer(4)); this.put(this.off); this.tail = Promise.resolve(true) }
   tune(on: boolean) { this.put(on ? { ...this.off, ...(this.cfg.pttLine !== 'none' ? this.one(this.cfg.pttLine, true) : {}), ...this.one(this.cfg.line, true) } : this.off) }
   close() {

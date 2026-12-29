@@ -38,7 +38,7 @@ import { PaddleBox } from './paddlebox.ts'
 import { RX, fitFar, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
-import { makeKeyer, type Keyer } from './keyer.ts'
+import { LineKeyer, makeKeyer, type Keyer } from './keyer.ts'
 import { makeFsk, type Fsk } from './fsk.ts'
 import { ClusterNode, SpotBook } from './cluster.ts'
 import { Net, type NetMsg } from './net.ts'
@@ -394,9 +394,9 @@ export class Hub {
   }
   /** tell the SO2R box and the printer port which radio is in use */
   private side(nr: number) { this.otrsp?.focus(nr, this.ui.focus, this.ui.stereo); this.lpt?.radio(nr, this.ui.stereo); this.lpt?.antenna(this.ant[nr - 1] ?? 0) }
-  private pttRaw(nr: number, on: boolean) { const r = this.rigs[nr - 1], p = this.set.ptt[nr - 1]; if (p === 'lpt') { this.lpt?.ptt(on); return } if (!r || p === 'none') return; if (p === 'cat') r.ptt(on); else r.line(p, on) }
+  private pttRaw(nr: number, on: boolean) { const r = this.rigs[nr - 1], p = this.set.ptt[nr - 1]; if (p === 'lpt') { this.lpt?.ptt(on); return } if (p === 'key') { const k = this.keyers[nr - 1]; if (k instanceof LineKeyer) k.hold(on); return } if (!r || p === 'none') return; if (p === 'cat') r.ptt(on); else r.line(p, on) }
   ptt(nr: number, on: boolean, mode: string): { ok: boolean; why?: string } {
-    if (on) { const why = this.gate(nr, mode); if (why) return { ok: false, why }; this.side(nr); this.ui.active = nr }
+    if (on) { const k = this.keyers[nr - 1], why = this.gate(nr, mode) || (this.set.ptt[nr - 1] === 'key' && !(k instanceof LineKeyer && k.hold(false)) ? 'PTT is set to the CW port, but that port is not open or has no PTT line. Check Settings, CW.' : ''); if (why) return { ok: false, why }; this.side(nr); this.ui.active = nr }
     this.pttRaw(nr, on); this.mark(nr, on, on ? mode : '')
     return { ok: true }
   }

@@ -50,3 +50,20 @@ export class Line {
   }
   reset() { this.t = 0 }
 }
+
+/** Brings a voice to about the same peak, loud words down at once and quiet ones up slowly. Room noise in pauses is not lifted. */
+export class Even {
+  private g = 1
+  constructor(private top = 0.8, private most = 10, private quiet = 0.012) {}
+  push(d: Float32Array): Float32Array {
+    let p = 0
+    for (const x of d) p = Math.max(p, Math.abs(x))
+    const was = this.g, want = Math.min(this.most, this.top / Math.max(p, 1e-6))
+    if (want < was) this.g = want
+    else if (p > this.quiet) this.g = Math.min(want, was * (1 + d.length / RATE * 1.5))
+    const o = new Float32Array(d.length), ramp = Math.min(48, d.length)
+    // the new gain comes in over 3 ms, and nothing goes past the top meanwhile
+    for (let i = 0; i < d.length; i++) o[i] = Math.max(-this.top, Math.min(this.top, d[i] * (was + (this.g - was) * Math.min(1, (i + 1) / ramp))))
+    return o
+  }
+}

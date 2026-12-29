@@ -2,7 +2,7 @@
 import { create } from 'zustand'
 import { on, onBin, sendBin } from './rpc.ts'
 import { get, toast, useS } from './store.ts'
-import { BLOCK, Blocks, RATE, Resample, toFloat, toInt } from '../core/voice.ts'
+import { BLOCK, Blocks, Even, RATE, Resample, toFloat, toInt } from '../core/voice.ts'
 import { RX, STATION, TX } from '../core/station.ts'
 
 /** level is the mic in dB, gaps are holes in the sound from the station */
@@ -62,7 +62,7 @@ async function openMic() {
     const close = () => { s.getTracks().forEach(t => { t.onended = null; t.stop() }); c.close().catch(() => {}) }
     await c.audioWorklet.addModule('/tap.js')
     if (me !== turn) return close()
-    const n = new AudioWorkletNode(c, 'tap'), b = new Blocks(BLOCK, d => { if (talk) sendBin(block(TX, d)) })
+    const n = new AudioWorkletNode(c, 'tap'), ev = new Even(), b = new Blocks(BLOCK, d => { const x = get().set.far.even ? ev.push(d) : d; if (talk) sendBin(block(TX, x)) })
     let shown = 0
     n.port.onmessage = e => {
       const d = e.data as Float32Array, g = get().set.far.gain
@@ -111,7 +111,8 @@ function sync() {
   capture(s.host.guest ? s.set.host.in || s.set.audio.recIn : null)
   const f = s.set.far, now = f.on && s.tx.nr > 0 && s.tx.text === 'Talking'
   if (now !== talk) { talk = now; clearTimeout(idle); if (!now && !f.ready) idle = setTimeout(closeMic, 20000) }
-  if (f.on && (talk || (f.ready && s.far.s === 'on' && s.far.send))) openMic()
+  // open before you talk too, so the meter shows your level without sending
+  if (f.on && (talk || f.ready)) openMic()
   else if (mic && (!f.on || (f.ready && !talk))) closeMic()
 }
 export function farStart() {

@@ -9,9 +9,10 @@ import { proof } from '../src/server/host.ts'
 import { Paddle } from '../src/server/paddle.ts'
 import { keyerCfg, rigCfg, type Settings } from '../src/core/settings.ts'
 import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, makeCode, readCode, useFar, type El } from '../src/core/station.ts'
-import { BLOCK, toInt } from '../src/core/voice.ts'
+import { BLOCK, Even, toInt } from '../src/core/voice.ts'
 import type { Rig } from '../src/server/rigs.ts'
-import { canWire } from './fake/wire.ts'
+import { canWire, wire } from './fake/wire.ts'
+import type { LineKeyer } from '../src/server/keyer.ts'
 import { paddleBox } from './fake/paddle.ts'
 import { isPad } from '../src/server/link.ts'
 
@@ -220,6 +221,29 @@ describe('paddle keyer on USB', () => {
     const b = await plug(); b.quiet = true
     const x = await start(s => { s.paddle.on = true; s.paddle.path = b.path }); await wait(() => String(x.last('paddle')?.why).includes('like the keyer'), 6000)
     b.quiet = false; await wait(() => x.last('paddle').s === 'on')
+  })
+})
+
+describe('evening out a voice', () => {
+  const blk = (v: number) => new Float32Array(BLOCK).map((_, i) => v * Math.sin(i * 0.3)), top = (d: Float32Array) => Math.max(...d.map(Math.abs))
+  it('lifts a quiet voice, holds a loud one and leaves pauses alone', () => {
+    const e = new Even(); let x = e.push(blk(0.08))
+    for (let i = 0; i < 150; i++) x = e.push(blk(0.08))
+    expect(top(x)).toBeGreaterThan(0.7); expect(top(x)).toBeLessThan(0.81)
+    expect(top(e.push(blk(0.9)))).toBeLessThan(0.801); expect(top(e.push(blk(0.9)))).toBeLessThan(0.801)
+    const g = top(e.push(blk(0.004))); for (let i = 0; i < 200; i++) x = e.push(blk(0.004)); expect(top(x)).toBeLessThan(g * 1.05)
+  })
+})
+
+describe('voice on the PTT line of the CW port', () => {
+  it.runIf(canWire)('moves only that line, and says so when the port is not there', async () => {
+    const w = await wire(() => []); open.push(() => w.close())
+    const x = await start(s => { s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.ptt[0] = 'key'; s.keyers[0] = { ...keyerCfg(1), kind: 'line', line: 'DTR', pttLine: 'RTS', port: { path: w.path, baud: 9600 } } })
+    const k = x.h.keyers[0] as LineKeyer; await wait(() => k.ok); x.h.api.mode(1, 'USB')
+    const now = () => ({ ...(k as unknown as { l: { now: object } }).l.now })
+    x.h.api.holdTalk(true, 1); expect(now()).toEqual({ dtr: false, rts: true }); x.h.api.holdTalk(false, 1); expect(now()).toEqual({ dtr: false, rts: false })
+    x.h.api.holdTalk(true, 1); x.h.stopTx(1); expect(now()).toEqual({ dtr: false, rts: false })
+    x.set(s => { s.keyers[0].kind = 'none' }); expect(x.h.api.ptt(1, true, 'Voice')).toMatchObject({ ok: false }); expect(x.rig().s.ptt).toBe(false)
   })
 })
 
