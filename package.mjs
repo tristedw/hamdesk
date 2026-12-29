@@ -18,10 +18,12 @@ fs.rmSync(stage + '/dist/server.cjs')
 const dep = n => {
   const to = `${stage}/node_modules/${n}`
   if (fs.existsSync(to)) return
-  fs.cpSync(`node_modules/${n}`, to, { recursive: true, filter: f => !/[\\/](src|test|docs|build)$|\.(d\.ts|map|md)$/.test(f) })
+  fs.cpSync(`node_modules/${n}`, to, { recursive: true, filter: f => !/bindings-cpp[\\/]src$|[\\/](test|docs|build)$|\.(d\.ts|map|md)$/.test(f) })
   for (const d of Object.keys(JSON.parse(fs.readFileSync(to + '/package.json', 'utf8')).dependencies ?? {})) dep(d)
 }
 dep('serialport')
+// fails here when a file it needs was left out
+execFileSync(process.execPath, ['-e', "require('serialport')"], { cwd: stage, stdio: 'inherit' })
 fs.writeFileSync(stage + '/package.json', JSON.stringify({ name: pkg.name, productName: pkg.productName, version: pkg.version, description: pkg.description, main: pkg.main }))
 
 for (const t of want) {
@@ -32,7 +34,7 @@ for (const t of want) {
     asar: { unpack: '**/*.{node,exe}' }, appBundleId: 'app.hamdesk.logger', appCategoryType: 'public.app-category.utilities',
     ignore: f => { if (/hdwin\.exe$/.test(f)) return platform !== 'win32'; const m = f.match(/prebuilds\/([a-z0-9]+)-([a-z0-9+]+)/); return !!m && (m[1] !== platform || !m[2].split('+').includes(arch)) },
     extendInfo: { NSMicrophoneUsageDescription: 'Reads CW and RTTY and records voice messages.', NSLocalNetworkUsageDescription: 'Links the computers and radios at your station.' },
-    win32metadata: { FileDescription: 'Hamdesk', ProductName: 'Hamdesk' },
+    win32metadata: { FileDescription: 'HamDesk by VE7TXK', ProductName: 'HamDesk by VE7TXK' },
   })
   if (platform === 'linux') fs.copyFileSync('assets/icon.png', path.join(dir, 'hamdesk.png'))
   const zip = path.resolve(`out/Hamdesk-${pkg.version}-${NAME[platform]}-${arch}.zip`)
