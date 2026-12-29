@@ -4,13 +4,14 @@ class Noise extends AudioWorkletProcessor {
   constructor() {
     super()
     this.b = new Float32Array(480); this.n = 0; this.ch = 0; this.gain = 0; this.want = 1
-    this.q = new Float32Array(SIZE); this.r = 0; this.w = 0; this.go = false; this.need = 960; this.last = 0
+    this.q = new Float32Array(SIZE); this.r = 0; this.w = 0; this.go = false; this.need = this.least = 960; this.last = 0
     this.gaps = 0; this.low = Infinity; this.t = 0; this.calm = 0; this.quiet = 0
     this.port.onmessage = e => {
       const m = e.data
       if (m.port) { this.io = m.port; this.io.onmessage = x => this.take(x.data) }
       if (m.gain !== undefined) this.want = m.gain
       if (m.ch !== undefined) this.ch = m.ch
+      if (m.need) { this.need = Math.max(this.need, m.need); this.least = m.need; this.go = false }
     }
   }
   take(x) { if (this.w - this.r + x.length < SIZE) for (let i = 0; i < x.length; i++) this.q[this.w++ % SIZE] = x[i] }
@@ -26,7 +27,7 @@ class Noise extends AudioWorkletProcessor {
     this.t += N
     if (this.t >= 24000) {
       if (this.go && this.low > this.need + 720) jump = Math.floor(this.low - this.need)
-      if (++this.calm > 60 && this.need > 960) { this.need -= 240; this.calm = 0 }
+      if (++this.calm > 60 && this.need > this.least) { this.need -= 240; this.calm = 0 }
       this.port.postMessage({ gaps: this.gaps, wait: Math.min(this.low, this.w - this.r) }); this.low = Infinity; this.t = 0
     }
     for (let k = 0; k < N; k++) {

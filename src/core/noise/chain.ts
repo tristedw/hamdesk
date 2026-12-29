@@ -62,6 +62,9 @@ export class Chain {
     this.g1.to = this.g2.to = s.strength
     if (s.mode === 'cw' || s.mode === 'ssb') this.now = this.pick.mode = s.mode
   }
+  /** Leave this kind of signal alone from now on. */
+  skip(k: Kind) { delete this.lanes[k] }
+  close() { for (const l of new Set([...Object.values(this.lanes), this.cur, this.next])) l?.f.close?.(); this.ear?.f.close?.() }
   private async play(l: Lane, y: Float32Array, g: Ramp) { for (let i = 0; i < this.size; i += l.size) await l.run(this.x.subarray(i, i + l.size), y.subarray(i, i + l.size), g) }
 
   async run(inp: Float32Array, out: Float32Array) {
@@ -76,6 +79,7 @@ export class Chain {
     if (to && !this.next && to !== this.cur) { this.next = to; to.f.reset(); this.warm = Math.ceil((to.delay + FS * 0.15) / n); this.swap.v = this.swap.to = 0; this.g2.v = this.g1.v }
     this.wet.to = this.open && to ? 1 : 0
     const idle = !this.wet.v && !this.wet.to
+    if (idle && this.cur && !Object.values(this.lanes).includes(this.cur)) { this.cur.f.close?.(); this.cur = undefined }
     if (idle || !this.cur) { a.set(clean); if (this.next) { this.cur = this.next; this.next = undefined } }
     else {
       await this.play(this.cur, a, this.g1)

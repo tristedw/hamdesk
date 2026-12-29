@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { AudioLines, Settings2, Volume2, VolumeX } from 'lucide-react'
 import { dlg, useS } from '../store.ts'
 import { Seg, useSize } from '../bits.tsx'
-import { again, clean, cols, drawn, setNoise, toggle, useNoise, WIDE, type Problem } from '../noise.ts'
+import { again, clean, cols, setNoise, toggle, useNoise, watch, WIDE, type Problem } from '../noise.ts'
 import { ROWS } from '../../core/noise/chain.ts'
 import '../noise.css'
 
@@ -27,18 +27,23 @@ function Strips({ live }: { live: boolean }) {
   const cv = useRef<HTMLCanvasElement>(null), marks = useNoise(s => s.whistles)
   useEffect(() => {
     const c = cv.current!.getContext('2d')!, img = c.createImageData(WIDE, ROWS * 2 + 4)
+    let want = 0, fresh = WIDE, night: boolean | undefined
     const draw = () => {
       if (cv.current?.ownerDocument.hidden) return
-      const d = img.data, LUT = document.documentElement.dataset.theme === 'night' ? NIGHT : DAY, off = WIDE - cols.length
-      for (let x = 0; x < WIDE; x++) for (let r = 0; r < ROWS; r++) for (const top of [true, false]) {
+      const d = img.data, dark = document.documentElement.dataset.theme === 'night', LUT = dark ? NIGHT : DAY
+      if (dark !== night) { night = dark; fresh = WIDE }
+      // what is there moves left, only the new part gets worked out
+      const from = Math.max(0, WIDE - fresh), off = WIDE - cols.length
+      if (from) d.copyWithin(0, fresh * 4)
+      fresh = 0
+      for (let x = from; x < WIDE; x++) for (let r = 0; r < ROWS; r++) for (const top of [true, false]) {
         const z = x < off ? undefined : cols[x - off], v = LUT[z ? (top ? z.a : z.b)[ROWS - 1 - r] : 0], p = ((top ? r : r + ROWS + 4) * WIDE + x) * 4
         d[p] = v[0]; d[p + 1] = v[1]; d[p + 2] = v[2]; d[p + 3] = 255
       }
       c.putImageData(img, 0, 0)
     }
-    let want = 0
-    const ask = () => { want ||= requestAnimationFrame(() => { want = 0; draw() }) }
-    draw(); drawn.add(ask); return () => { drawn.delete(ask); cancelAnimationFrame(want) }
+    const off = watch(n => { fresh += n; want ||= requestAnimationFrame(() => { want = 0; draw() }) })
+    draw(); return () => { off(); cancelAnimationFrame(want) }
   }, [])
   return <><canvas ref={cv} width={WIDE} height={ROWS * 2 + 4} role="img" aria-label="Sound from the radio above, cleaned sound below, 0 to 3 kilohertz" />{live && <><span className="nc-tag">Radio</span><span className="nc-tag low">You hear</span>{marks.map(f => <i key={f} className="nc-mark" style={{ top: `${(1 - f / 3000) * 49}%` }} title={`Whistle at ${f} Hz removed`} />)}</>}</>
 }
@@ -49,7 +54,7 @@ export default function Noise() {
   const n = useS(s => s.set.noise), v = useNoise(), [ref, { h }] = useSize<HTMLDivElement>(), live = v.state === 'on', hold = (on: boolean) => useNoise.setState({ original: on })
   useEffect(() => () => hold(false), [])
   const what = v.kind === 'cw' ? 'CW' : 'Voice'
-  const line = v.state === 'starting' ? 'Starting' : !live ? '' : v.original || !n.filter ? 'Original sound, nothing taken out' : v.leave ? 'The radio is in a data mode, so the sound is left alone' : v.kind === 'ssb' && v.models && !v.models.ssb ? 'The voice model did not load, so voice is left alone' : !v.active ? 'Getting ready' : `${what}, ${v.by === 'radio' ? 'same as the radio' : v.by === 'you' ? 'picked by you' : 'picked by ear'}${v.whistles.length ? `. Whistle${v.whistles.length > 1 ? 's' : ''} out at ${v.whistles.join(', ')} Hz` : ''}`
+  const line = v.state === 'starting' ? 'Starting' : !live ? '' : v.original || !n.filter ? 'Original sound, nothing taken out' : v.leave ? 'The radio is in a data mode, so the sound is left alone' : v.heavy && !v.active ? 'Cleaning is too heavy for this computer, so you hear the plain sound' : v.kind === 'ssb' && v.models && !v.models.ssb ? 'The voice model did not load, so voice is left alone' : !v.active ? 'Getting ready' : `${what}, ${v.by === 'radio' ? 'same as the radio' : v.by === 'you' ? 'picked by you' : 'picked by ear'}${v.whistles.length ? `. Whistle${v.whistles.length > 1 ? 's' : ''} out at ${v.whistles.join(', ')} Hz` : ''}`
   return <div className="p nc">
     <div className="bar"><button className={'b nc-power' + (n.on ? ' on' : '')} aria-pressed={n.on} onClick={toggle}><AudioLines size={16} />{n.on ? 'Listening' : 'Listen'}</button><Seg label="Kind of signal" v={n.mode} o={[['auto', 'Auto'], ['ssb', 'Voice'], ['cw', 'CW']]} set={m => setNoise({ mode: m })} /><span className="grow" />
       <button className={'b' + (n.filter ? ' on' : '')} aria-pressed={n.filter} title="Take the noise out, or hear the radio as it is" onClick={clean}>Clean</button><button className="b ico" aria-label="Noise canceller settings" title="Settings" onClick={() => setup()}><Settings2 size={15} /></button></div>

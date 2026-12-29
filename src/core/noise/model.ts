@@ -12,7 +12,7 @@ export interface ModelInfo {
 export interface ModelSet { format: number; updated: string; models: Partial<Record<'ssb' | 'cw' | 'detector', ModelInfo | null>> }
 
 /** One block of sound in, one out. */
-export interface Filter { readonly rate: number; readonly hop: number; readonly lag: number; readonly name: string; reset(): void; run(x: Float32Array, y: Float32Array): void | Promise<void> }
+export interface Filter { readonly rate: number; readonly hop: number; readonly lag: number; readonly name: string; reset(): void; close?(): void; run(x: Float32Array, y: Float32Array): void | Promise<void> }
 
 export function checkSet(j: unknown): ModelSet {
   const s = j as ModelSet

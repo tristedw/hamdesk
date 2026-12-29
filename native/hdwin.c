@@ -4,6 +4,7 @@
 
    hdwin mmtty <program> [more options]   hdwin lpt <hex address> [folder with inpoutx64.dll]
    hdwin line <process id of the app>     hdwin hold <key number>
+   hdwin noise   runs a noise model, see noise.c
 
    in, one per line                     out
    T text   send, then back to receive  C code    character heard or sent
@@ -17,6 +18,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+int noise(FILE *in, FILE *out);
 
 enum { RXM_HANDLE = 0, RXM_REQHANDLE, RXM_EXIT, RXM_PTT, RXM_CHAR, RXM_SETBAUD = 8, RXM_SETMARK, RXM_SETSPACE };
 enum { TXM_HANDLE = 0x8000, TXM_REQHANDLE, TXM_START, TXM_CHAR, TXM_PTTEVENT, TXM_MARK = 0x8007 };
@@ -200,5 +203,6 @@ int main(int n, char **v) {
   if (n > 2 && !strcmp(v[1], "lpt")) return lpt(v[2], n > 3 ? v[3] : "");
   if (n > 2 && !strcmp(v[1], "line")) return line(v[2]);
   if (n > 2 && !strcmp(v[1], "hold")) return hold(atoi(v[2]));
+  if (n > 1 && !strcmp(v[1], "noise")) { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); return noise(stdin, stdout); }
   return 2;
 }

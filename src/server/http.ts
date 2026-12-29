@@ -5,6 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 import { Hub, type Api } from './hub.ts'
 import { portsClosed } from './link.ts'
+import { noiseSocket } from './noise.ts'
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.wav': 'audio/wav', '.webm': 'audio/webm', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' }
 
@@ -48,6 +49,8 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
     const org = q.headers.origin
     if (!okHost(q) || !authed(q) || (org && !okHost({ headers: { host: org.replace(/^https?:\/\//, '') } } as http.IncomingMessage))) { sk.destroy(); return }
     wss.handleUpgrade(q, sk, head, w => {
+      const nm = q.url?.match(/^\/noise\/(app|own)\/(\w+)$/)
+      if (nm) return noiseSocket(w, path.join(nm[1] === 'own' ? o.dir : o.data, 'noise'), nm[2])
       socks.add(w)
       w.on('close', () => { socks.delete(w); hub.left() })
       w.on('message', async d => {
@@ -72,7 +75,7 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
     })
     srv.on('listening', () => {
       port = (srv.address() as { port: number }).port
-      ok({ url: `http://127.0.0.1:${port}/?t=${token}`, port, hub, close: () => new Promise<void>(f => { hub.close(); for (const w of socks) w.terminate(); srv.close(() => f()); srv.closeAllConnections() }).then(() => portsClosed()) })
+      ok({ url: `http://127.0.0.1:${port}/?t=${token}`, port, hub, close: () => new Promise<void>(f => { hub.close(); for (const w of wss.clients) w.terminate(); srv.close(() => f()); srv.closeAllConnections() }).then(() => portsClosed()) })
     })
     srv.listen(o.port ?? 0, '127.0.0.1')
   })

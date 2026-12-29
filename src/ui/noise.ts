@@ -8,14 +8,17 @@ import type { FromWorker, Loaded, ToWorker } from './noise.worker.ts'
 import { encodeWav } from './audio.ts'
 
 export type Problem = 'mic' | 'nomic' | 'radio' | 'out' | 'lost' | 'broke'
-interface N { state: 'off' | 'starting' | 'on' | 'error'; problem: Problem | null; why: string; kind: Kind; by: 'you' | 'radio' | 'ear'; leave: boolean; active: boolean; models: Loaded | null; whistles: number[]; delay: number; load: number; gaps: number; vin: number; vout: number; input: string; output: string; original: boolean; job: { name: string; done: number } | null }
-export const useNoise = create<N>(() => ({ state: 'off', problem: null, why: '', kind: 'ssb', by: 'ear', leave: false, active: false, models: null, whistles: [], delay: 0, load: 0, gaps: 0, vin: 0, vout: 0, input: '', output: '', original: false, job: null }))
+interface N { state: 'off' | 'starting' | 'on' | 'error'; problem: Problem | null; why: string; /** gave up on cleaning, too slow */ heavy: boolean; kind: Kind; by: 'you' | 'radio' | 'ear'; leave: boolean; active: boolean; models: Loaded | null; whistles: number[]; delay: number; load: number; gaps: number; vin: number; vout: number; input: string; output: string; original: boolean; job: { name: string; done: number } | null }
+export const useNoise = create<N>(() => ({ state: 'off', problem: null, why: '', heavy: false, kind: 'ssb', by: 'ear', leave: false, active: false, models: null, whistles: [], delay: 0, load: 0, gaps: 0, vin: 0, vout: 0, input: '', output: '', original: false, job: null }))
 const up = useNoise.setState
 
 /** The last stretch of spectrum, so a panel that opens has something to draw. */
 export const WIDE = 480
 export const cols: { a: Uint8Array; b: Uint8Array }[] = []
-export const drawn = new Set<() => void>()
+const drawn = new Set<(n: number) => void>()
+const look = (on: boolean) => { if (wk) post({ t: 'look', on }) }
+/** Calls f with the number of new columns. With nobody watching there is no work for it. */
+export function watch(f: (n: number) => void) { if (!drawn.size) { cols.length = 0; look(true) } drawn.add(f); return () => { drawn.delete(f); if (!drawn.size) look(false) } }
 
 let wk: Worker | null = null, ctx: (AudioContext & { sinkId?: string }) | null = null, node: AudioWorkletNode | null = null, st: MediaStream | null = null, turn = 0, wait = 0, src = '', retry: ReturnType<typeof setTimeout> | undefined
 const jobs = new Map<number, (m: FromWorker) => void>()
@@ -25,14 +28,20 @@ function worker() {
   wk = new Worker(new URL('./noise.worker.ts', import.meta.url), { type: 'module' })
   wk.onmessage = (e: MessageEvent<FromWorker>) => {
     const m = e.data
-    if (m.t === 'cols') { cols.push(m); if (cols.length > WIDE) cols.shift(); for (const f of drawn) f() }
+    if (m.t === 'cols') { cols.push(m); if (cols.length > WIDE) cols.shift(); for (const f of drawn) f(1) }
     else if (m.t === 'stat') { const n = useNoise.getState(); up({ vin: Math.max(m.in, n.vin * 0.7), vout: Math.max(m.out, n.vout * 0.7), load: m.load, active: m.active, delay: Math.round(((m.delay + 480 + wait) / 48) + 1000 * ((ctx?.baseLatency ?? 0) + (ctx?.outputLatency ?? 0))), ...(String(n.whistles) !== String(m.whistles) ? { whistles: m.whistles } : {}) }) }
     else if (m.t === 'mode') up({ kind: m.k })
-    else if (m.t === 'loaded') { up({ models: m.m }); if (m.m.problem) toast(m.m.problem, 'warn') }
-    else if (m.t === 'slow') toast('This computer is too slow for the voice model right now. Close other programs, or turn cleaning off.', 'warn')
+    else if (m.t === 'loaded') { up({ models: m.m }); node?.port.postMessage({ need: m.m.size + 480 }); if (m.m.problem) toast(m.m.problem, 'warn') }
+    else if (m.t === 'heavy') {
+      // could be something else keeping it busy, a boot for one, so try again a few times
+      if (!heavies) toast('Cleaning is too heavy for this computer right now, so you hear the plain sound.', 'warn')
+      up({ heavy: true }); clearTimeout(later)
+      if (heavies++ < 3) later = setTimeout(() => { if (cfg().on) start(true) }, 60000)
+    }
     else if (m.t === 'fail') broke('broke', m.why)
     else jobs.get(m.id)?.(m)
   }
+  wk.postMessage({ t: 'look', on: drawn.size > 0 })
   wk.onerror = e => { wk = null; broke('broke', e.message || 'The filter did not start') }
   return wk
 }
@@ -64,8 +73,8 @@ function shut() {
   st?.getTracks().forEach(t => { t.onended = null; t.stop() }); st = null; node = null
   ctx?.close().catch(() => {}); ctx = null; wait = 0
 }
-function stop() { shut(); up({ state: 'off', problem: null, why: '', active: false, vin: 0, vout: 0, whistles: [], gaps: 0 }) }
-let later: ReturnType<typeof setTimeout>, tries = 0
+function stop() { shut(); up({ state: 'off', problem: null, why: '', active: false, heavy: false, vin: 0, vout: 0, whistles: [], gaps: 0 }) }
+let later: ReturnType<typeof setTimeout>, tries = 0, heavies = 0
 function broke(problem: Problem, why = '') {
   shut()
   // sound cards can be slow to show up after a boot or an update, keep looking for them
@@ -82,9 +91,9 @@ async function changed() {
 const radioOuts = () => { const a = get().set.audio; return [...a.voiceOut, ...a.digiOut] }
 
 async function start(quiet = false) {
-  shut()
+  shut(); clearTimeout(later)
   const me = turn, n = cfg(), dev = n.in || get().set.audio.recIn
-  if (!quiet) { tries = 0; up({ state: 'starting', problem: null, why: '', gaps: 0 }) }
+  if (!quiet) { tries = heavies = 0; up({ state: 'starting', problem: null, why: '', gaps: 0 }) }
   const there: Dev[] = await navigator.mediaDevices.enumerateDevices()
   if (me !== turn) return
   const fresh = { in: dev && findDev(dev, n.inName, 'audioinput', there), out: n.out && findDev(n.out, n.outName, 'audiooutput', there) }
@@ -119,7 +128,7 @@ async function start(quiet = false) {
   const inName = dev ? devs.find(x => x.kind === 'audioinput' && x.deviceId === dev)?.label ?? '' : '', outName = n.out ? d?.label ?? '' : ''
   if (inName !== n.inName || outName !== n.outName) setNoise({ inName, outName })
   tries = 0
-  up({ state: 'on', problem: null, why: '', input: s.getAudioTracks()[0].label, output: (d?.label ?? '').replace(/^Default - /, '') })
+  up({ state: 'on', problem: null, why: '', heavy: false, input: s.getAudioTracks()[0].label, output: (d?.label ?? '').replace(/^Default - /, '') })
   was = ''; sync()
 }
 export const again = () => { if (cfg().on) start(); else setNoise({ on: true }) }

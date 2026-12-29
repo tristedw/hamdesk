@@ -7,5 +7,4 @@
 .nc-knobs { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 3px 12px; align-items: center; padding: 8px 9px 2px; } .nc-knobs label { display: grid; grid-template-columns: 58px minmax(0, 1fr) 38px; gap: 8px; align-items: center; } .nc-knobs input { width: 100%; margin: 0; } .nc-knobs output { text-align: right; }
 .nc-bar { height: 7px; border-radius: 4px; background: var(--well); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); } .nc-bar i { display: block; height: 100%; background: #42b86a; transform-origin: 0 0; } .nc-bar.hot i { background: #e0452f; }
 .nc-foot { display: flex; align-items: center; gap: 8px; padding: 4px 9px 8px; min-height: 34px; white-space: nowrap; }
-@media (prefers-reduced-motion: no-preference) { .nc-bar i { transition: transform .1s linear; } }
 :root[data-theme='night'] { .nc-view, .nc-say { background: #0c0000; } .nc-tag { background: #0c0000d9; color: #ff9a83; } .nc-say { color: #ff9a83; } .nc-say .b.main { background: #8e2414; color: #ffd9cf; } .nc-bar i { background: #c23a22; } .nc-mark { border-right-color: #ff9a83; } }

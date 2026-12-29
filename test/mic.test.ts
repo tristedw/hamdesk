@@ -67,11 +67,11 @@ describe('remote mic', () => {
     a.say({ k: 'talk', on: true }); await wait(() => rig.s.ptt)
     a.voice(); a.voice(); await wait(() => heard.length === 2)
     a.say({ k: 'talk', on: false }); await nap(120); expect(rig.s.ptt).toBe(true); await wait(() => !rig.s.ptt)
-    expect(heard.at(-1)).toBeUndefined(); expect(last(a.got, 'state')!.tx).toBe(false)
+    expect(heard.at(-1)).toBeUndefined(); await wait(() => last(a.got, 'state')!.tx === false)
   })
   it('stops when the link drops or the sound stops', async () => {
     const { p, key, rig } = await app(), a = await page(p, key)
-    a.say({ k: 'talk', on: true }); await wait(() => rig.s.ptt); await wait(() => !rig.s.ptt, 1500); expect(last(a.got, 'why')!.why).toMatch(/stopped coming/)
+    a.say({ k: 'talk', on: true }); await wait(() => rig.s.ptt); await wait(() => !rig.s.ptt, 1500); await wait(() => last(a.got, 'why')); expect(last(a.got, 'why')!.why).toMatch(/stopped coming/)
     a.say({ k: 'talk', on: true }); await wait(() => rig.s.ptt); a.w.terminate(); await wait(() => !rig.s.ptt, 400)
   })
   it('stops when the station stops it, and needs a new press', async () => {

@@ -2,11 +2,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
+import { WebSocket as WS } from 'ws'
 import * as ort from 'onnxruntime-web/wasm'
 import { Chain, type ChainSet } from '../src/core/noise/chain.ts'
 import { CwFilter } from '../src/core/noise/cw.ts'
-import { Plain, hasSimd } from '../src/core/noise/plain.ts'
+import { Far } from '../src/core/noise/far.ts'
+import { Plain, TOGETHER, hasSimd } from '../src/core/noise/plain.ts'
 import { checkSet, Model, type ModelInfo } from '../src/core/noise/model.ts'
 import { kindOf, Pick } from '../src/core/noise/pick.ts'
 import { findDev, intoRadio, type Dev } from '../src/core/noise/route.ts'
@@ -49,6 +52,50 @@ describe('noise canceller', () => {
         expect(worst).toBeLessThan(1e-5)
       }
     }
+  })
+  it('gets the same sound out a few steps at a time', () => {
+    const i = info.models.ssb as ModelInfo, x = f32('test/noise/ssb-in.f32'), want = f32('test/noise/ssb-out.f32')
+    for (const times of [2, TOGETHER]) {
+      const m = new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i, times), y = new Float32Array(m.hop)
+      expect(m.hop).toBe(i.hop * times)
+      for (let go = 0; go < 2; go++) {
+        let worst = 0
+        m.reset()
+        for (let o = 0; o + m.hop <= x.length; o += m.hop) { m.run(x.subarray(o, o + m.hop), y); for (let j = 0; j < m.hop; j++) worst = Math.max(worst, Math.abs(y[j] - want[o + j])) }
+        expect(worst).toBeLessThan(1e-5)
+      }
+    }
+  })
+  it('gets the same sound from the helper program, and carries on when it goes away', async ctx => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-noise-')), exe = path.join(dir, 'noise')
+    if (process.platform !== 'win32' && spawnSync('cc', ['-O2', '-DALONE', '-fno-strict-aliasing', '-o', exe, 'native/noise.c', '-lm']).status !== 0) return ctx.skip()
+    if (process.platform !== 'win32') process.env.HAMDESK_NOISE = exe
+    const r = await serve({ dir, ui: 'src/ui', data: 'data', version: '0', token: 'tok' }), i = info.models.ssb as ModelInfo, x = f32('test/noise/ssb-in.f32'), want = f32('test/noise/ssb-out.f32')
+    const Real = globalThis.WebSocket
+    globalThis.WebSocket = class extends WS { constructor(u: string) { super(u, { headers: { cookie: `hamdesk${r.port}=tok`, origin: `http://127.0.0.1:${r.port}` } }) } } as unknown as typeof WebSocket
+    try {
+      let spare = 0
+      const f = await Far.open(`ws://127.0.0.1:${r.port}/noise/app/ssb`, i, () => { spare++; return new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i, TOGETHER) })
+      expect(f).toBeTruthy()
+      const y = new Float32Array(f!.hop)
+      for (let go = 0; go < 2; go++) {
+        let worst = 0
+        f!.reset()
+        for (let o = 0; o + f!.hop <= x.length; o += f!.hop) { await f!.run(x.subarray(o, o + f!.hop), y); for (let j = 0; j < y.length; j++) worst = Math.max(worst, Math.abs(y[j] - want[o + j])) }
+        expect(worst).toBeLessThan(1e-5)
+      }
+      expect(spare).toBe(0)
+      f!.close(); y.fill(9)
+      await f!.run(x.subarray(0, f!.hop), y)
+      expect(spare).toBe(1); expect(y.every(v => Math.abs(v) < 1)).toBe(true)
+      expect(await Far.open(`ws://127.0.0.1:${r.port}/noise/own/ssb`, i, () => { throw new Error() })).toBe(null)
+    } finally { globalThis.WebSocket = Real; delete process.env.HAMDESK_NOISE; await r.close(); fs.rmSync(dir, { recursive: true }) }
+  }, 30000)
+  it('gives the plain sound once a filter is dropped, without a gap', async () => {
+    const x = cw(48000, 4, 700, 0.2).map(v => v + gauss() * 0.02), c = new Chain(base, { cw: new CwFilter() }), y = await through(c, x, i => { if (i === 96000) c.skip('cw') })
+    expect(c.active).toBe(false)
+    for (let i = 110000; i < y.length; i++) if (y[i] !== x[i]) throw new Error('not the plain sound at ' + i)
+    expect(y.every(Number.isFinite)).toBe(true)
   })
   it('cleans CW without a model, loud or weak, one signal or two', () => {
     for (const [level, gain] of [[0.1, 10], [0.05, 10]]) {
