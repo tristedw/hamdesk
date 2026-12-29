@@ -19,7 +19,7 @@ export function seekRange(i: number, c = seekCfg(), s = get()): [number, number]
 export function seek(i: number, dir: 1 | -1, sweep = false) {
   const s = get(), c = seekCfg(s), nr = radioNr(i, s), [lo, hi] = seekRange(i, c, s), mode = modeAt(i, s), done = s.seek[nr]?.pass ?? []
   const skip = [...done, ...(c.worked ? [...s.spots.values()].filter(p => p.freq >= lo && p.freq <= hi && spotKind(p, s) === 'dupe').map(p => p.freq) : [])]
-  const o: SeekOpt = { dir, lo, hi, step: c.step || seekStep(mode), dwell: c.dwell, over: c.over, stay: sweep ? 0 : c.stay, sweep, fast: c.fast, skip: sweep ? [] : skip }
+  const o: SeekOpt = { dir, lo, hi, step: c.step || seekStep(mode), dwell: sweep ? Math.min(c.dwell, 35) : c.dwell, over: c.over, stay: sweep ? 0 : c.stay, sweep, fast: c.fast, skip: sweep ? [] : skip }
   rpc.seek(nr, o).catch(fail)
 }
 export const seekStop = (i: number) => { rpc.seekStop(radioNr(i)).catch(fail) }

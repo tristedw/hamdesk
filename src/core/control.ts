@@ -59,7 +59,7 @@ export const MEM_MODE: Record<string, string> = { LSB: '1', USB: '2', CW: '3', F
 export interface MenuItem { n: number; g: string; l: string; opts?: [string, string][]; min?: number; max?: number; step?: number; mul?: number; unit?: string; sign?: boolean; zero?: string; /** why it can only be read */ ro?: string }
 const P = (n: number, g: string, l: string, o: string, from = 0, x: Partial<MenuItem> = {}): MenuItem => ({ n, g, l, opts: o.split('|').map((v, i) => [String(i + from), v]), ...x })
 const N = (n: number, g: string, l: string, min: number, max: number, unit = '', x: Partial<MenuItem> = {}): MenuItem => ({ n, g, l, min, max, step: 1, unit, ...x })
-const OO = 'Off|On', NR = 'Normal|Reverse', CAT = 'Change this on the radio itself, or Hamdesk loses the connection'
+const OO = 'Off|On', NR = 'Normal|Reverse', CAT = 'Change this on the radio itself, or HamDesk loses the connection'
 const LINK = { zero: '' }
 const KEYS = 'Monitor|Not used|Play voice|Beacon 1|Beacon 2|Beacon 3|Quick split|CW spot|Squelch open|SWR test|Listen on TX|Show voltage|Speak all|Voice 1 listen|Voice 1 record|Voice 1 send|Voice 2 listen|Voice 2 record|Voice 2 send|Down|Fast|Up|DSP|IPO and attenuator|Noise blanker|AGC|Mode down|Mode up|DSP select|Keyer|Clarifier|Band down|Band up|A=B|A/B|Lock|Tune|Speak frequency|Memory write|VFO or memory|Home|Recall quick|VOX|Store quick|Step|Split|PMS|Scan|Menu|Dimmer|Meter'
 export const MENU450: MenuItem[] = [

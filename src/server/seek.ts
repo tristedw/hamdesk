@@ -17,11 +17,14 @@ export class Seek {
 
   async run() {
     const { rig, o } = this, v = rig.s.vfo, lo = Math.min(o.lo, o.hi), hi = Math.max(o.lo, o.hi), step = Math.max(10, o.step, (hi - lo) / 3000), mode = rig.s.mode, bw = wide(mode), start = rig.rx
+    // a sweep takes steps as wide as the filter and only looks closer where it hears something
+    const jump = o.sweep ? Math.max(1, Math.floor((bw * 0.8) / step)) * step : step
     const out = (x: Partial<SeekState>) => this.say({ on: true, sweep: o.sweep, lo, hi, pts: [], floor: noise(seen), ...x })
-    const seen: number[] = [], early: [number, number][] = [], skip = o.skip.slice()
+    const looked = new Set<number>(), seen: number[] = [], early: [number, number][] = [], skip = o.skip.slice()
     const agc = rig.vals.agc, fast = rig.fastAgc
     if (o.fast && fast !== undefined && agc !== undefined && agc !== fast) rig.setCtl('agc', fast)
     let f = o.sweep ? (o.dir > 0 ? lo : hi) : Math.max(lo, Math.min(hi, start)), n = 0, deaf = 0, left = f, armed = o.sweep || f !== start, turns = 0
+    rig.still = true
     out({ fresh: true })
     if (!o.sweep) f += o.dir * step
     try {
@@ -36,11 +39,20 @@ export class Seek {
         this.set(f)
         await nap(o.dwell)
         if (this.dead) break
-        const db = await this.read(1)
+        const db = await this.read(o.sweep ? 2 : 1, 15)
         if (db === null) { if (++deaf > 4) { this.stop('The radio does not give a meter reading'); break } continue }
         deaf = 0
         seen.push(db); if (seen.length > 80) seen.shift()
-        out({ pts: [[f, db]] })
+        out({ pts: [[f, db]] }); rig.emit('meter', { s: db })
+        if (o.sweep && jump > step && seen.length > 5 && db >= noise(seen) + o.over) {
+          for (let g = f - jump + step; g < f + jump && !this.dead; g += step) {
+            if (g === f || g < lo || g > hi || looked.has(g)) continue
+            looked.add(g); this.set(g); await nap(o.dwell)
+            const d = await this.read(2, 15)
+            if (d !== null) out({ pts: [[g, d]] })
+          }
+          if (this.dead) break
+        }
         // someone turned the knob, let them have it
         if (++n % 8 === 0) { const now = await rig.where(); if (now !== null && rig.s.vfo === v && Math.abs(now - this.at) > Math.max(20, step / 2)) { this.at = 0; this.stop('Stopped, the dial was moved'); break } }
         if (!o.sweep) {
@@ -63,11 +75,11 @@ export class Seek {
             }
           }
         }
-        f += o.dir * step
+        f += o.dir * jump
       }
       if (o.sweep && this.at) this.set(start)
     } finally {
-      this.dead = true
+      this.dead = true; rig.still = false
       if (o.fast && fast !== undefined && agc !== undefined && agc !== fast) rig.setCtl('agc', agc)
       out({ on: false, why: this.why })
     }
