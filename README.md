@@ -6,24 +6,6 @@ own computer.
 
 I wanted one program for the whole station that's quick to learn, so I built it.
 
-## Install
-
-Get the zip for your system from
-[Releases](https://github.com/tristedw/hamdesk/releases) and unzip it somewhere
-you can write to, not Program Files.
-
-- **Windows**: run `HamDesk.exe`. It isn't signed, so Windows may warn you.
-  More info, then Run anyway.
-- **Mac**: run `xattr -cr HamDesk.app && codesign --force --deep -s - HamDesk.app`
-  once in Terminal, then open it. `arm64` is Apple chips, `x64` is Intel.
-- **Linux**: run `./hamdesk`. If the sandbox complains, run
-  `sudo chown root chrome-sandbox && sudo chmod 4755 chrome-sandbox` in that
-  folder. Add yourself to `dialout` to use serial ports.
-
-After that it updates itself. It looks for a new release when it starts,
-downloads it, and puts it in when you close the app. You can turn that off in
-Settings, Updates.
-
 ## What it does
 
 - 277 contests with live scoring, dupes, mults, Cabrillo and ADIF
@@ -49,23 +31,204 @@ Settings, Updates.
 `Ctrl Space` finds any setting or command, `Alt 1` to `Alt 9` swap screens. Drop an ADIF, `ham.s3db`, `.udc`,
 `.mc` or call history file on the window to import it.
 
-Most of this has only been tested against simulated gear so far. The contest
-picker says which contests have only a rough score. Open an issue if your radio
-misbehaves.
+## Install
+
+Get the zip for your system from
+[Releases](https://github.com/tristedw/hamdesk/releases) and unzip it somewhere
+you can write to. Your own folder is fine, Program Files is not.
+
+| Zip | For |
+| --- | --- |
+| `windows-x64` | Windows 10 and 11 |
+| `mac-arm64` | Mac with an Apple chip |
+| `mac-x64` | Mac with an Intel chip |
+| `linux-x64` | Linux on a normal PC |
+| `linux-arm64` | Linux on ARM, like a 64 bit Raspberry Pi |
+
+The app isn't signed, so each system makes you say yes once.
+
+**Windows**: run `HamDesk.exe`. If a blue box says Windows protected your PC, press
+More info, then Run anyway.
+
+**Mac**: put `HamDesk.app` in Applications, open Terminal and run
+
+```
+cd /Applications
+xattr -cr HamDesk.app
+codesign --force --deep -s - HamDesk.app
+```
+
+Then open it. Skip this and macOS may say the app is damaged. Say yes when it asks for
+the microphone, that's how it hears the radio.
+
+**Linux**: run `./hamdesk`. If it complains about the sandbox, run this in its folder:
+
+```
+sudo chown root chrome-sandbox
+sudo chmod 4755 chrome-sandbox
+```
+
+For serial ports run `sudo usermod -aG dialout $USER`, then log out and back in. On
+Arch the group is `uucp`.
+
+## Set it up
+
+Four steps come up on the first start: your call, your radio, CW and how it looks. You
+can skip the radio and CW and do them later in Settings. `Ctrl Space` finds any setting
+by name.
+
+No radio at hand? Pick **Practice radio (no hardware)** as the model. It acts like a real
+one, and can send you callers.
+
+- [Your call](#your-call)
+- [Radio](#radio)
+- [Sound](#sound)
+- [CW](#cw)
+- [Push to talk](#push-to-talk)
+- [Rotor](#rotor)
+- [Noise cancelling](#noise-cancelling)
+- [RTTY, PSK and WSJT-X](#rtty-psk-and-wsjt-x)
+- [Start a log](#start-a-log)
+
+### Your call
+
+Settings, Call and address. Type your call and the zones fill themselves in. Add your
+**Grid** too, the map, headings and distances start from there.
+
+### Radio
+
+1. Connect the radio to the computer, by its own USB port or a CAT interface. On
+   Windows, install the driver from the maker first if no new COM port shows up.
+2. Close every other program that uses that port. Only one can have it.
+3. Settings, Radio. Pick the **Model**, then the **Port**.
+4. Set **Speed** to the same number as in the radio's own menu.
+5. The light turns green and shows your frequency.
+
+**Find my radio** tries every port and speed for you. It works with Yaesu, Kenwood and
+Elecraft radios that use text commands.
+
+Some interfaces show two ports. On a Yaesu SCU-17 the Enhanced one is for CAT and the
+Standard one is for CW and PTT.
+
+- **Icom**: the **CI-V address** has to match the radio. Each model starts with its
+  factory one.
+- **Flex and SunSDR**: they go over the network, so put in an address in place of a port.
+- **Not in the list**: start Hamlib's `rigctld` and pick **Any other radio through Hamlib
+  rigctld**.
+
+If it stays red, check the speed and that the radio is on, then press **Reconnect**.
+
+### Sound
+
+The radio's sound has to reach the computer, and yours has to get back to the radio. Most
+newer radios and interfaces do both over USB and show up as a sound card, often called
+USB Audio CODEC. With an older radio, run a cable from its audio out to the computer's line
+or mic input.
+
+In Settings, Sound:
+
+| Tab | Set | To |
+| --- | --- | --- |
+| Voice messages | **Play to the radio** | the radio's sound card |
+| Voice messages | **Record from** | your mic |
+| Digital modes | **Receive from** and **Send to** | the radio's sound card |
+| CW reader | **Listen to** | the radio's sound card |
+| Headphone alerts | **Play to** | your headphones |
+
+Make sure Windows itself doesn't use the radio as its default output, or every ding goes
+to the radio.
+
+If nothing comes in, let apps use the microphone. That's in the privacy settings on
+Windows and Mac.
+
+### CW
+
+Settings, CW, **Keyer**. Pick what keys your radio:
+
+- **WinKeyer**: pick its port.
+- **The radio sends it by command**: nothing more to set, but not every radio can.
+- **A serial port line keys the radio**: pick the port, then the line for **Key on** and
+  the one for **PTT on**. On an SCU-17 that's the Standard port, DTR for the key and RTS
+  for PTT. The radio's own menu has to agree.
+
+Try it on a dummy load first. If the first dit gets cut off, raise **PTT lead, ms**.
+
+`F1` to `F12` send your messages. Change them under Settings, CW, Messages.
+
+### Push to talk
+
+Settings, Radio, Push to talk. **By radio command** works for most radios, else pick the
+line your interface uses.
+
+**Hold to talk** next to the frequency sends while you hold it. You can give it a key with
+**Talk key**, and it always stops by itself after the time you set.
+
+If the radio goes into transmit but no power comes out when HamDesk plays your voice, tick
+**Send voice through the data jack**. The radio's data mode then has to be set for
+sideband. On the FT-450D that's menu 26, user USB.
+
+### Rotor
+
+1. Settings, Rotors and antennas, **Add a rotor**.
+2. Pick the **Controller**, then its port, or the address if it's on the network.
+3. The light turns green and shows the heading.
+4. Open the Rotor screen in the side bar. Click on the map to turn there, shift click for
+   the long path.
+
+If the heading is off by the same amount everywhere, put that in **Antenna offset,
+degrees**. For my [G-450ADC controller](https://github.com/tristedw/rotor-controller) pick
+the USB one, or the one through rotor-server if you keep that running. Anything Hamlib knows
+works through `rotctld`.
+
+Watch the antenna on the first few turns. **Practice rotor, no hardware** is there to try
+the screen.
+
+### Noise cancelling
+
+1. Settings, Sound, Noise cancelling. **Radio sound comes in on** is the radio's sound
+   card, **Play it on** is your speakers or headphones. Never the radio.
+2. Open the Listen screen and press **Listen** in the Noise canceller panel.
+3. **Clean** switches between the cleaned sound and the plain one.
+4. Turn the radio's own sound down, or you hear both.
+
+It picks voice or CW by the mode of the radio. A very old computer may be too slow for it,
+it says so and plays the plain sound.
+
+### RTTY, PSK and WSJT-X
+
+RTTY and PSK are built in and use the sound cards from the Digital modes tab. fldigi, MMTTY
+and 2Tone work too, pick them in Settings, Digital.
+
+For WSJT-X, in Settings, Digital, WSJT-X and JTDX:
+
+1. Tick **Take contacts and decodes from WSJT-X** and
+   **Let WSJT-X share the radio through HamDesk**.
+2. In WSJT-X pick the radio Hamlib NET rigctl with the address HamDesk shows there.
+3. In WSJT-X, Settings, Reporting, use UDP server `127.0.0.1` and port `2237`.
+
+### Start a log
+
+Press **Start a log**, find your contest and check what you send. For everyday contacts pick
+**Everyday log**. Type a call, `Space` moves on, `Enter` logs it.
 
 ## Use your radio from somewhere else
 
-You need HamDesk on both computers, the one at the radio and the one you sit at.
+You need HamDesk on both computers, the one at the radio and the one you sit at. Get the
+radio, sound and rotor going on the radio computer first.
 
 1. Set up a relay, see below. You do that once.
-2. At the radio: Settings, Remote station, **Radio is here**. Turn it on, tick
-   **It may transmit** if you want to send, paste the relay's line and copy the
-   station code.
+2. At the radio: Settings, Remote station, **Radio is here**. Tick **Let another computer
+   use this radio**, and **It may transmit** if you want to send. Paste the relay's line in
+   **Relay**, then press **Copy the code**.
 3. On the other one: Settings, Remote station, **Radio is somewhere else**. Paste the
-   code and connect.
+   code and press **Connect to the station**.
+4. Still there, pick your **Microphone**. Noise cancelling plays on this computer too.
 
 From then on both computers find each other when HamDesk is open on them. There are no
 ports to open and nothing to change on your router.
+
+Have HamDesk start with the radio computer, so it's there after a reboot. On Windows, put a
+shortcut to `HamDesk.exe` in the folder that `shell:startup` opens.
 
 ### Set up a relay
 
@@ -96,6 +259,43 @@ one, press **Make a new code** at the radio, and paste both again.
 
 If the free requests run out for the day, HamDesk says so and connects again when they
 come back at midnight UTC. A relay adds a bit of delay, about a tenth of a second here.
+
+## Use a paddle from somewhere else
+
+My [remote CW keyer](https://github.com/tristedw/remote-cw-keyer) is a small Arduino you plug
+your paddle into. Its page shows how to build and flash it.
+
+1. Plug it into the computer you sit at.
+2. Settings, Paddle keyer, tick **I have a paddle keyer on USB** and pick its **Port**.
+3. Tick **The paddle keys the radio through HamDesk**.
+4. Send something. The speed, sidetone and paddle settings are on the same page.
+
+It works with a remote station, or with a radio right there that is keyed by a serial port
+line. If your CW breaks up on the way, raise **Paddle delay, ms** in Settings, Remote station.
+
+## Updates
+
+HamDesk looks for a new version when it starts, downloads it, and puts it in when you close
+the app. To do it now, press **Check for updates** at the bottom of Settings, then
+**Restart to update**. You can turn it off in Settings, Updates.
+
+Your logs and settings are kept, and it makes a backup first. macOS may ask for the
+microphone again after an update.
+
+Using a remote station? Update both computers.
+
+## What has been tried for real
+
+| Tried on real gear | Only on pretend gear so far |
+| --- | --- |
+| Yaesu FT-450D on Windows, tuning and controls | Every other radio |
+| CW through a serial port line | WinKeyer and CW by radio command |
+| My G-450ADC controller, through rotor-server | Every other rotor box, and mine straight over USB |
+| Listening, tuning and CW messages over the relay | The paddle keyer over the relay |
+| Updates on Windows and Mac | Voice over the relay, no power out yet |
+
+The contest picker says which contests have only a rough score. Open an issue if your
+radio misbehaves, with the model and what the light in Settings says.
 
 ## Build
 
