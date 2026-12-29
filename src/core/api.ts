@@ -48,6 +48,8 @@ export interface Events {
   foot: { down: boolean }
   /** someone started talking, stop anything the window is playing */
   hush: { nr: number }
+  /** a block of voice from another computer, or its end when there is no sound in it */
+  mic: { nr: number; d?: string }
   tune: { nr: number; freq: number }
   panel: PanelState
   meter: Meter

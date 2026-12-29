@@ -11,6 +11,7 @@ import { cty } from './store.ts'
 import { devices } from './audio.ts'
 import { RotorList } from './rotorset.tsx'
 import { PttSet } from './pttset.tsx'
+import { MicSet } from './micset.tsx'
 import { NoiseSet } from './noiseset.tsx'
 import { UpdateFoot, Updates } from './update.tsx'
 import { Part, PartCtx } from './part.tsx'
@@ -71,6 +72,7 @@ export function Radio({ s, set, simple = false }: { s: Settings; set: Set2; simp
         {r.kind === 'icom' && !simple && <Chk l="Show the radio scope in Spectrum" v={r.scope} set={v => up({ scope: v })} />}</section> })}
     <div className="row"><button className="b" onClick={load}>Look for ports again</button><button className="b" onClick={() => { rpc.restartRadios() }}>Reconnect</button></div></Part>
     {!simple && <Part t="Push to talk"><div className="form">{(n === 2 ? [0, 1] : [0]).map(i => <Fld key={i} l={n === 2 ? `Radio ${i + 1} goes into transmit` : 'The radio goes into transmit'}><Sel v={s.ptt[i]} o={[['cat', 'By radio command'], ['DTR', 'DTR line'], ['RTS', 'RTS line'], ['lpt', 'Printer port'], ['none', 'VOX or none']]} set={v => set(x => { x.ptt[i] = v as never })} /></Fld>)}</div><PttSet s={s} set={set} /></Part>}
+    {!simple && <Part t="Remote mic"><MicSet s={s} set={set} /></Part>}
     {!simple && <Part t="Auto mode"><Chk l="Set mode and filter from the part of the band I am in" v={s.auto.on} set={v => set(x => { x.auto.on = v })} />
       <p className="dim">A mode you pick yourself stays until you leave that part of the band. Nothing changes while sending, or during a seek. With a contest open, only its modes are used.</p>
       <div className="form">{([['cw', 'CW filter'], ['ph', 'Voice filter'], ['dg', 'Digital filter']] as const).map(([k, l]) => <Fld key={k} l={l}><Sel v={s.auto[k]} o={[['', 'Leave it alone'], ['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]} set={v => set(x => { x.auto[k] = v as never })} /></Fld>)}</div>

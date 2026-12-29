@@ -15,6 +15,7 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
   const token = o.token ?? randomBytes(24).toString('base64url')
   const socks = new Set<WebSocket>()
   const hub = new Hub(o.dir, o.data, o.version, (k, v) => { if (!socks.size) return; const s = JSON.stringify([k, v]); for (const w of socks) if (w.readyState === 1 && !(k === 'scope' && w.bufferedAmount > 200000)) w.send(s) })
+  hub.ui0 = o.ui; hub.applyMic()
   const same = (a?: string | null) => { if (!a) return false; const x = Buffer.from(a), y = Buffer.from(token); return x.length === y.length && timingSafeEqual(x, y) }
   let port = 0
   const okHost = (r: http.IncomingMessage) => [`127.0.0.1:${port}`, `localhost:${port}`].includes(r.headers.host ?? '')

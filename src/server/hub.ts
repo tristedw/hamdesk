@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import zlib from 'node:zlib'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { spawn, execFile } from 'node:child_process'
 import dgram from 'node:dgram'
 import { DatabaseSync } from 'node:sqlite'
@@ -30,6 +30,7 @@ import { AutoBand } from './autoband.ts'
 import { parseSpot, parseWwv, type Wwv } from '../core/spots.ts'
 import { wsFreeText, wsHalt, wsHighlight, wsReply, type RawDecode } from '../core/wsjt.ts'
 import { HoldKey } from './holdkey.ts'
+import { RemoteMic } from './remotemic.ts'
 import { Store } from './store.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
 import { makeKeyer, type Keyer } from './keyer.ts'
@@ -197,7 +198,7 @@ export class Hub {
       if (i === 1 && s.so !== 'SO2R') return null
       const c = s.rigs[i], r = makeRig(i + 1, c, RIGS.find(x => x.name === c.model)?.x)
       if (!r) { this.emit('radio', this.idle(i)); return null }
-      r.on('state', st => { this.emit('radio', st); this.radioUdp(false) })
+      r.on('state', st => { this.emit('radio', st); this.mic?.state(); this.radioUdp(false) })
       r.on('scope', x => this.emit('scope', { nr: i + 1, ...x }))
       r.on('panel', () => this.emit('panel', this.panel(i + 1)))
       r.on('meter', m => this.emit('meter', { nr: i + 1, ...m }))
@@ -423,6 +424,34 @@ export class Hub {
     setTimeout(() => { if (r && r === this.rigs[nr - 1] && r.s.ptt && !this.talking && !this.txNow[nr - 1]) this.pttRaw(nr, false) }, 1000).unref()
   }
 
+  // ---- voice from another computer
+  mic: RemoteMic | null = null
+  ui0 = ''
+  applyMic() {
+    this.mic?.close(); this.mic = null
+    const m = this.set.remoteMic
+    if (!m.on || !this.ui0) return
+    if (!m.key) { this.set = { ...this.set, remoteMic: { ...m, key: randomBytes(18).toString('base64url') } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
+    const nr = () => (this.set.so === 'SO2R' ? this.ui.active : 1)
+    let on = 0
+    this.mic = new RemoteMic(m.port, this.set.remoteMic.key, this.ui0, {
+      radio: () => this.radios()[nr() - 1], talking: () => !!on && this.talking === on,
+      talk: v => {
+        if (!v) { this.talkEnd(); on = 0; return '' }
+        const n = nr(), r = this.radios()[n - 1]
+        if (!this.set.audio.voiceOut[n - 1]) return 'Pick where voice plays to the radio first, in Settings, Sound, Voice messages'
+        if (!this.rigs[n - 1] || !r.connected) return 'The radio is not connected'
+        if (group(r.mode) !== 'PH') return `The radio is in ${r.mode}. Switch it to voice first`
+        if (this.talking || this.txNow[n - 1]) return 'The station is already sending'
+        this.talk(true, n)
+        if (this.talking !== n) return 'The station did not let it send'
+        on = n
+        return ''
+      },
+      play: d => this.emit('mic', { nr: on, d: d.toString('base64') }), stop: () => this.emit('mic', { nr: on || 1 }),
+    }, e => this.alert('warn', e))
+  }
+
   // ---- spots
   private hookSpots() {
     this.spots.on('add', s => { this.spAdd.set(s.id, s); this.spDel.delete(s.id) })
@@ -571,6 +600,7 @@ export class Hub {
       this.emit('settings', this.set)
       if (rig) this.applyRigs()
       if (d('talk')) this.applyTalk()
+      if (d('remoteMic')) this.applyMic()
       if (cl) this.applyClusters()
       if (nt && !role) this.applyNet()
       if (aux) this.applyAux()
@@ -839,6 +869,6 @@ export class Hub {
 
   /** The window is gone, so nobody can let go of the button. */
   left() { if (this.talking && !this.hold?.up) this.talkEnd() }
-  close() { this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.store.close() }
+  close() { this.mic?.close(); this.mic = null; this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.store.close() }
 }
 export type Api = Hub['api']

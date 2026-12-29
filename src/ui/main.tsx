@@ -7,5 +7,6 @@ import { App } from './App.tsx'
 import { start } from './store.ts'
 import { follow } from './logic.ts'
 import { noiseStart } from './noise.ts'
-start(); follow(); noiseStart()
+import { micStart } from './micplay.ts'
+start(); follow(); noiseStart(); micStart()
 createRoot(document.getElementById('root')!).render(<App />)

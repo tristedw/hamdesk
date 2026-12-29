@@ -1,0 +1,16 @@
+/* one desk mic on the page: a level meter off the radio, and one big key */
+html, body, #root { min-height: 100%; height: auto; }
+body { overflow: auto; }
+.mic { min-height: 100vh; max-width: 620px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; background: var(--panel); font-size: 15px; }
+.mic header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mic .lamp { cursor: default; font-size: 14px; }
+.mic .fq { font-size: 40px; font-weight: 500; line-height: 1.1; } .mic .fq small { font-size: 20px; font-weight: 400; color: var(--dim); margin-left: 10px; }
+.mic .face { flex: none; height: 168px; cursor: default; } .mic .face path { fill: none; stroke: var(--ink); stroke-width: 1.5; } .mic .face .hot { stroke: var(--needle); stroke-width: 4; } .mic .face line { stroke: var(--ink); } .mic .face .ndl { stroke: var(--needle); stroke-width: 2.5; }
+.mic .key { border: 0; border-radius: 10px; min-height: 132px; background: var(--key); box-shadow: 0 7px 0 var(--key-edge); font-size: 26px; font-weight: 600; cursor: pointer; touch-action: none; margin-bottom: 7px; }
+.mic .key small { display: block; font-size: 14px; font-weight: 400; color: var(--dim); }
+.mic .key:disabled { opacity: .55; cursor: default; }
+.mic .key.live { background: #b3261a; color: #fff; transform: translateY(5px); box-shadow: 0 2px 0 #64120b; } .mic .key.live small { color: #ffe1da; }
+.mic .say { min-height: 1.5em; } .mic .say.bad { color: var(--bad); font-weight: 500; }
+.mic .set { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .mic .set label { display: flex; flex-direction: column; gap: 4px; min-width: 0; } .mic .set select { width: 100%; min-height: 36px; } .mic .b { min-height: 36px; padding: 6px 16px; }
+@media (max-width: 460px) { .mic .set { grid-template-columns: 1fr; } .mic .fq { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { .mic .key { transition: none; } }
