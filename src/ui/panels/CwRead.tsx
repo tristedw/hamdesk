@@ -38,7 +38,7 @@ export function CwRead() {
     }, 80)
     return () => clearInterval(iv)
   }, [on])
-  const more = (e: React.MouseEvent) => menu(e, [{ l: tick(all, 'Show other stations'), run: () => setAll(!all) }, null, ...([[14, 'Small text'], [16, 'Medium text'], [22, 'Large text']] as const).map(([n, l]) => ({ l: tick(big === n, l), run: () => setBig(n) })), null, { l: 'Copy the text', run: () => copy(cwText()) }, { l: 'Save the text', run: () => save('cw.txt', cwText()) }, { l: 'Pick the input', run: () => dlg('settings', 'audio') }])
+  const more = (e: React.MouseEvent) => menu(e, [{ l: tick(all, 'Show other stations'), run: () => setAll(!all) }, null, ...([[14, 'Small text'], [16, 'Medium text'], [22, 'Large text']] as const).map(([n, l]) => ({ l: tick(big === n, l), run: () => setBig(n) })), null, { l: 'Copy the text', run: () => copy(cwText()) }, { l: 'Save the text', run: () => save('cw.txt', cwText()) }, { l: 'Pick the input', run: () => dlg('settings', 'audio/CW reader') }])
   const note = silent ? 'No sound from this input' : !tone ? 'Looking for a signal' : `${Math.round(tone)} Hz` + (learning ? '' : `, ${wpm} wpm`)
   return <div className="p"><div className="bar cw-bar"><button className={'b sm' + (on ? ' on' : ' main')} onClick={() => (on ? cwStop() : cwStart())}>{on ? 'Stop' : 'Listen'}</button>
     {on && <Seg label="Which station" v={hold === null ? 'auto' : 'hold'} o={[['auto', 'Strongest'], ['hold', 'Hold']]} set={v => cwHold(v === 'auto' ? null : tone ?? a.cwPitch)} />}

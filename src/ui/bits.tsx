@@ -38,9 +38,11 @@ export const menu = (e: { clientX: number; clientY: number; preventDefault: () =
 export const tick = (on: boolean, l: string) => (on ? '✓ ' : '') + l
 export function Menu() {
   const m = useMenu(s => s.m), r = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (!m) return; const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' || e.ctrlKey : !(e.target instanceof Node && r.current?.contains(e.target))) useMenu.setState({ m: null }) }; window.addEventListener('mousedown', off); window.addEventListener('keydown', off); r.current?.querySelector('button')?.focus(); return () => { window.removeEventListener('mousedown', off); window.removeEventListener('keydown', off) } }, [m])
+  useEffect(() => { if (!m) return; const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' || e.ctrlKey : !(e.target instanceof Node && r.current?.contains(e.target))) useMenu.setState({ m: null }) }; const was = document.activeElement as HTMLElement | null; window.addEventListener('mousedown', off); window.addEventListener('keydown', off, true); r.current?.querySelector('button')?.focus(); return () => { window.removeEventListener('mousedown', off); window.removeEventListener('keydown', off, true); if (was?.isConnected && (document.activeElement === document.body || !document.activeElement)) was.focus() } }, [m])
   if (!m) return null
-  return <div className="menu" ref={r} role="menu" style={{ left: Math.min(m.x, window.innerWidth - 230), top: Math.min(m.y, window.innerHeight - m.items.length * 31 - 12) < 4 ? 4 : Math.min(m.y, window.innerHeight - m.items.length * 31 - 12), maxHeight: '96vh', overflow: 'auto' }}>{m.items.map((i, k) => (i ? <button key={k} role="menuitem" onClick={() => { useMenu.setState({ m: null }); i.run() }}>{i.l}{i.k && <kbd>{i.k}</kbd>}</button> : <hr key={k} />))}</div>
+  const z = get().set.look.scale, W = window.innerWidth / z, H = window.innerHeight / z, row = get().set.look.big ? 36 : 30, many = m.items.length * row > H - 20 || (m.items.length > 18 && !m.items.includes(null))
+  const walk = (e: React.KeyboardEvent) => { const k = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!k) return; e.preventDefault(); e.stopPropagation(); const l = [...r.current!.querySelectorAll('button')]; l[(l.indexOf(document.activeElement as HTMLButtonElement) + k + l.length) % l.length]?.focus() }
+  return <div className={'menu' + (many ? ' many' : '')} ref={r} role="menu" onKeyDown={walk} style={{ left: Math.min(m.x / z, W - (many ? 420 : 230)), top: Math.max(4, Math.min(m.y / z, H - (many ? Math.ceil(m.items.length / 2) : m.items.length) * row - 14)), maxHeight: H - 8, overflow: 'auto' }}>{m.items.map((i, k) => (i ? <button key={k} role="menuitem" onClick={() => { useMenu.setState({ m: null }); i.run() }}>{i.l}{i.k && <kbd>{i.k}</kbd>}</button> : <hr key={k} />))}</div>
 }
 export function useSize<T extends HTMLElement>() {
   const r = useRef<T>(null), [s, set] = useState({ w: 0, h: 0 }), on = useRef<{ el: T; o: ResizeObserver } | null>(null)
@@ -62,5 +64,7 @@ export function useView<T>(key: string, def: T): [T, (v: T) => void] {
 export const copy = (t: string) => navigator.clipboard.writeText(t).then(() => put(s => s), () => {})
 export function save(name: string, text: string | Blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(text instanceof Blob ? text : new Blob([text])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000) }
 export const pick = (accept: string) => new Promise<File | null>(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => ok(i.files?.[0] ?? null); i.addEventListener('cancel', () => ok(null)); i.click() })
+/** Where a click landed inside a box, in the box's own pixels. The text size setting makes those differ from screen pixels. */
+export const spotIn = (e: { clientX: number; clientY: number }, el: HTMLElement) => { const b = el.getBoundingClientRect(), k = el.offsetWidth / (b.width || 1); return [(e.clientX - b.left) * k, (e.clientY - b.top) * k] as const }
 export const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim()
 export const hasLog = () => !!get().info

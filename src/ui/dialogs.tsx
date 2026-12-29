@@ -3,7 +3,7 @@ import { allContests, bandAt, cty, defOf, dlg, fail, freq, get, grpAt, modeAt, p
 import * as L from './logic.ts'
 import { Box, Chk, Fld, Seg, Void, copy, khz, n0, pick, save, utc } from './bits.tsx'
 import { actions, keysOf, pretty } from './actions.ts'
-import { panels } from './layout.ts'
+import { SCREENS, panels } from './layout.ts'
 import { b64, rpc } from './rpc.ts'
 import { side, fieldsFor, type ContestDef } from '../core/contest.ts'
 import type { LogInfo, ModeGroup, Qso, Qtc, Sked } from '../core/types.ts'
@@ -11,7 +11,7 @@ import { blankLog } from '../core/exports.ts'
 import { DEFAULTS, parseMc, writeMc, type MsgSet } from '../core/messages.ts'
 import { BANDS, bandOf, group, modeFor, parseFreq } from '../core/bands.ts'
 import { isCall } from '../core/call.ts'
-import { Cw, Radio, SettingsBox, Station } from './settings.tsx'
+import { Cw, Radio, SettingsBox, Station, findSettings } from './settings.tsx'
 import { times } from '../core/stats.ts'
 import { goSked } from './panels/more.tsx'
 import * as au from './audio.ts'
@@ -53,7 +53,7 @@ function One({ k, a }: { k: string; a?: unknown }) {
     case 'repeat': return <Ask title="Time between CQs" l="Seconds" v={String(get().set.cw.cqRepeat)} btn="Set time" go={v => { const n = parseFloat(v); if (n >= 0) setCfg(s => { s.cw.cqRepeat = n }) }} />
     case 'split': return <Ask title="Split" l="Send on, kHz" hint="A full frequency, just the last digits, or +5. Leave it empty to turn split off." v="" btn="Set split" empty go={v => { const i = get().act, f = v ? parseFreq(v, freq(i)) : null; if (v && !f) return toast('That is not on this band', 'warn'); rpc.split(radioNr(i), !!f, f ?? undefined).catch(fail) }} />
     case 'spot': return <Ask title="Spot this station" l="Comment" v={get().set.spotComment} btn="Spot" empty go={v => L.spotIt(get().act, v)} />
-    case 'savelayout': return <Ask title="Save this layout" l="Name" v="" btn="Save layout" go={v => { panels.keep(v); toast(`Saved as ${v}`) }} />
+    case 'savelayout': return <Ask title="Save this as a new screen" l="Name" v="" hint="It gets a button in the side bar" btn="Save screen" go={v => { if (v.startsWith('ws:') || v === 'current' || SCREENS.some(x => x[0] === v)) return toast('Pick another name', 'warn'); panels.saveAs(v); toast(`Saved as ${v}`) }} />
   }
   return null
 }
@@ -69,13 +69,13 @@ function Ask({ title, l, v, btn, go, hint, up, empty }: { title: string; l: stri
 const FIRST = ['newlog', 'logs', 'export', 'import', 'settings', 'messages', 'esm', 'repeat', 'edit', 'sked', 'goals', 'keys', 'run', 'cqfreq', 'nextmult']
 function Palette() {
   const [q, setQ] = useState(''), [at, setAt] = useState(0), layouts = useS(s => s.set.layouts), ul = useRef<HTMLUListElement>(null)
-  const all = useMemo(() => [...actions.filter(a => !/^bm\d/.test(a.id)).map(a => ({ l: a.label, g: a.group, k: keysOf(a)[0], w: a.words ?? '', run: a.run })), ...Object.keys(layouts).filter(k => k !== 'current').map(k => ({ l: `Use my layout ${k}`, g: 'Panels', k: undefined, w: '', run: () => panels.load(k) })),
-    ...([['radio', 'Radio, port, tuning steps'], ['cw', 'CW keyer, speed, cut numbers'], ['audio', 'Audio: sound cards, mic, voice, recording'], ['digi', 'Digital: RTTY, FSK, fldigi, WSJT-X'], ['spots', 'Clusters, spot filters'], ['plan', 'Band plan'], ['rotors', 'Rotors and antennas'], ['team', 'Team network, multi-op'], ['share', 'Live scores, UDP to other programs'], ['files', 'Country file, call list, call history, backup'], ['look', 'Theme, text size, colors'], ['station', 'My call, grid, zones, address']] as const).map(([k, l]) => ({ l, g: 'Settings', k: undefined, w: 'settings', run: () => dlg('settings', k) })), ...BANDS.slice(2, 17).map(b => ({ l: `Go to ${b.id}`, g: 'Tune', k: undefined, w: 'band', run: () => L.setBand(get().act, b.id) }))], [layouts])
-  const l = useMemo(() => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); if (!w.length) return FIRST.map(x => all.find(a => a.l === actions.find(z => z.id === x)?.label)!).filter(Boolean); return all.filter(a => w.every(x => `${a.l} ${a.g} ${a.w} ${a.k ?? ''}`.toLowerCase().includes(x))).sort((a, b) => +b.l.toLowerCase().startsWith(q.toLowerCase()) - +a.l.toLowerCase().startsWith(q.toLowerCase())).slice(0, 60) }, [q, all])
+  const all = useMemo(() => [...actions.filter(a => !/^bm\d/.test(a.id)).map(a => ({ l: a.label, g: a.group, k: keysOf(a)[0], w: a.words ?? '', run: a.run })), ...panels.saved().map(k => ({ l: `Go to my screen ${k}`, g: 'Screens', k: undefined, w: 'layout', run: () => panels.go(k) })),
+    ...BANDS.slice(2, 17).map(b => ({ l: `Go to ${b.id}`, g: 'Tune', k: undefined, w: 'band', run: () => L.setBand(get().act, b.id) }))], [layouts])
+  const l = useMemo(() => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); if (!w.length) return FIRST.map(x => all.find(a => a.l === actions.find(z => z.id === x)?.label)!).filter(Boolean); return all.filter(a => w.every(x => `${a.l} ${a.g} ${a.w} ${a.k ?? ''}`.toLowerCase().includes(x))).sort((a, b) => +b.l.toLowerCase().startsWith(q.toLowerCase()) - +a.l.toLowerCase().startsWith(q.toLowerCase())).slice(0, 40).concat(findSettings(q, get().set).slice(0, 25).map(h => ({ l: h.label, g: h.in ? `Settings, ${h.in}` : 'Settings', k: undefined, w: '', run: () => dlg('settings', h.part ? `${h.page}/${h.part}` : h.page) }))) }, [q, all])
   const go = (i: number) => { const a = l[i]; if (a) { dlg(null); a.run() } }
   useEffect(() => { ul.current?.children[at]?.scrollIntoView({ block: 'nearest' }) }, [at])
   return <div className="shade" onMouseDown={e => { if (e.target === e.currentTarget) dlg(null) }}><div className="box pal" role="dialog" aria-label="Find anything"><input autoFocus role="combobox" aria-expanded="true" aria-controls="pal" aria-label="Find anything" placeholder="What do you want to do?" value={q} onChange={e => { setQ(e.target.value); setAt(0) }} onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(l.length - 1, at + 1)) } if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(0, at - 1)) } if (e.key === 'Enter') { e.preventDefault(); go(at) } }} />
-    <ul id="pal" role="listbox" ref={ul}>{l.map((a, i) => <li key={a.g + a.l} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} onMouseMove={() => setAt(i)} onClick={() => go(i)}><span className="grow">{a.l}</span><span className="dim">{a.g}</span>{a.k && <kbd>{pretty(a.k)}</kbd>}</li>)}{!l.length && <li>Nothing matches. Try one word, like cluster or export.</li>}</ul></div></div>
+    <ul id="pal" role="listbox" ref={ul}>{l.map((a, i) => <li key={a.g + a.l + i} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} onMouseMove={() => setAt(i)} onClick={() => go(i)}><span className="grow">{a.l}</span><span className="dim">{a.g}</span>{a.k && <kbd>{pretty(a.k)}</kbd>}</li>)}{!l.length && <li>Nothing matches. Try one word, like cluster or export.</li>}</ul></div></div>
 }
 
 function Setup() {
@@ -86,7 +86,7 @@ function Setup() {
       {p === 0 && <><p>Put in your call and the zones fill themselves in. {!get().logs.length && <button className="plain k-qso" style={{ fontWeight: 500 }} onClick={() => dlg('import')}>Bringing logs over from another logger?</button>}</p><Station s={s} set={setCfg} /></>}
       {p === 1 && <><p>Pick your radio and the port it is on. The light turns green when it answers.</p><Seg v={s.so} o={[['SO1V', 'One radio'], ['SO2V', 'One radio, both VFOs'], ['SO2R', 'Two radios']]} set={v => setCfg(x => { x.so = v })} /><Radio s={s} set={setCfg} simple /></>}
       {p === 2 && <Cw s={s} set={setCfg} simple />}
-      {p === 3 && <><h3>Colors</h3><Seg v={s.look.theme} o={[['auto', 'Same as computer'], ['light', 'Light'], ['dark', 'Dark']]} set={v => setCfg(x => { x.look.theme = v })} /><h3>Panels</h3><div className="choices">{[['Simple', 'Entry, log, call check and score. Good to start with.'], ['Contester', 'Adds the bandmap, rate, mults and spots.'], ['Two radios', 'Two entry lines and two bandmaps.'], ['Team', 'For several operators on one log.'], ['Digital', 'RTTY, PSK and WSJT-X up front.'], ['Radio', 'Every knob on the radio, with seek and memories.']].map(([n, t]) => <button key={n} className="choice" onClick={() => { panels.preset(n); toast(`Using the ${n} layout`) }}><b>{n}</b>{t}</button>)}</div><p className="dim">Drag any tab to move it. Right click a tab to open it in its own window.</p></>}
+      {p === 3 && <><h3>Colors</h3><Seg v={s.look.theme} o={[['auto', 'Same as computer'], ['light', 'Light'], ['dark', 'Dark']]} set={v => setCfg(x => { x.look.theme = v })} /><h3>Start on</h3><div className="choices">{SCREENS.filter(x => ['Simple', 'Contester', 'Radio', 'Two radios', 'Team', 'Digital'].includes(x[0])).map(([n, l, d]) => <button key={n} className={'choice' + (s.view.screen === n ? ' on' : '')} onClick={() => { if (!s.look.screens.includes(n)) setCfg(x => { x.look.screens = [n, ...x.look.screens] }); panels.go(n) }}><b>{l}</b>{d}</button>)}</div><p className="dim">The side bar swaps between screens. Drag any tab to move a panel, and the screen stays that way.</p></>}
     </main></Box>
 }
 

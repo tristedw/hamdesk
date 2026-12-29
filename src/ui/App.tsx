@@ -1,13 +1,17 @@
 import { Component, lazy, Suspense, useEffect, useRef, type FunctionComponent, type ReactNode } from 'react'
 import { DockviewReact, type IDockviewPanelProps, type IDockviewPanelHeaderProps } from 'dockview-react'
-import { ExternalLink, Search, X } from 'lucide-react'
+import { Settings as Cog, ExternalLink, Search, X } from 'lucide-react'
 import { dlg, drop, get, useS } from './store.ts'
 import { onKey, onTalk, talkOff, pretty, actions, keysOf } from './actions.ts'
 import { panels } from './layout.ts'
 import { Dials } from './dial.tsx'
+import { Side } from './side.tsx'
+import { dress } from './look.ts'
+import { listenIn } from './say.ts'
 import { D, Menu, menu, n0, utc } from './bits.tsx'
 import { pad3 } from '../core/rotor.ts'
 import { rates } from '../core/stats.ts'
+import { STATS } from './stats.ts'
 import { focus } from './logic.ts'
 import { qsoRec } from './audio.ts'
 import Entry from './panels/Entry.tsx'
@@ -36,7 +40,7 @@ const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.add
 /** Popped out windows need the shortcuts and the theme too. */
 function Host({ id }: { id: string }) {
   const r = useRef<HTMLDivElement>(null)
-  useEffect(() => { const t = setInterval(() => { const d = r.current?.ownerDocument; if (!d) return; keys(d.defaultView); if (d !== document) { const h = document.documentElement; d.documentElement.dataset.theme = h.dataset.theme; d.documentElement.dataset.density = h.dataset.density; d.body.style.background = 'var(--bg)'; d.body.classList.add('dv-pop') } }, 400); return () => clearInterval(t) }, [])
+  useEffect(() => { const t = setInterval(() => { const d = r.current?.ownerDocument; if (!d) return; keys(d.defaultView); if (d !== document) dress(d, get().set.look, false) }, 400); return () => clearInterval(t) }, [])
   return <div ref={r} style={{ height: '100%' }}><Guard name={id}>{views[id]?.() ?? null}</Guard></div>
 }
 const comps: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(Object.keys(views).map(id => [id, () => <Host id={id} />]))
@@ -45,17 +49,19 @@ const Tab = (p: IDockviewPanelHeaderProps) => <div className="tab" onContextMenu
 export function App() {
   const ready = useS(s => s.ready), up = useS(s => s.up), look = useS(s => s.set.look), done = useS(s => s.set.setupDone), rec = useS(s => s.set.audio.recordQsos)
   useEffect(() => {
-    const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const h = document.documentElement; h.dataset.theme = look.theme === 'auto' ? (m.matches ? 'dark' : 'light') : look.theme; h.dataset.density = look.density; h.style.fontSize = ''; document.body.style.zoom = String(look.scale); for (const [k, v] of Object.entries(look.colors)) h.style.setProperty('--' + k, v || null) }
+    const m = matchMedia('(prefers-color-scheme: dark)'), f = () => dress(document, look)
     f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f)
   }, [look])
   useEffect(() => keys(window), [])
+  useEffect(() => (ready ? listenIn() : undefined), [ready])
+  useEffect(() => { const f = () => setTimeout(() => { if (!get().dlg) focus(get().act) }, 120); window.addEventListener('screen', f); return () => window.removeEventListener('screen', f) }, [])
   useEffect(() => { if (ready) qsoRec(rec).catch(() => {}) }, [ready, rec])
   useEffect(() => { if (ready && !done && !get().dlg) dlg('setup') }, [ready, done])
   useUpdateNews()
   if (!ready) return <div className="void" style={{ paddingTop: '40vh', maxWidth: 'none' }}>{up ? 'Opening your logs' : 'Starting'}</div>
-  return <div className="app">
-    <Top /><Dials />
-    <div className="dock"><DockviewReact className="dv" components={comps} defaultTabComponent={Tab} onReady={e => panels.bind(e.api)} /></div>
+  return <div className={'app side-' + look.side}>
+    <Top />{look.side !== 'off' && <Side />}<div className="work">{look.dial !== 'off' && <Dials />}
+    <div className="dock"><DockviewReact className="dv" components={comps} defaultTabComponent={Tab} onReady={e => panels.bind(e.api)} /></div></div>
     <Dialogs /><Menu /><Toasts />
     {!up && <div className="offline" role="alert">Lost touch with the logger. Trying again.</div>}
   </div>
@@ -68,7 +74,7 @@ function Top() {
   const now = Date.now(), r = eng ? rates(eng.qsos, now) : null, t = eng?.totals(), nr = set.so === 'SO2R' ? 2 : 1, k = keysOf(actions.find(a => a.id === 'palette')!)[0]
   return <header className="top">
     <button className="plain contest cut" title="Logs and contest setup" onClick={e => menu({ clientX: e.currentTarget.getBoundingClientRect().left, clientY: 40, preventDefault: () => {} }, [{ l: 'Start a new log', run: () => dlg('newlog') }, { l: 'Open another log', run: () => dlg('logs') }, ...(info ? [{ l: 'Edit this entry', run: () => dlg('newlog', 'edit') }, { l: 'Export', run: () => dlg('export') }] : []), { l: 'Import', run: () => dlg('import') }])}>{info?.name ?? 'No log open'}</button>
-    {eng && t && r && <><span className="stat"><b>{n0(eng.score_())}</b> <span className="dim">points</span></span><span className="stat"><b>{n0(t.qsos)}</b> <span className="dim">contacts</span></span>{t.mults > 0 && <span className="stat opt"><b>{n0(t.mults)}</b> <span className="dim">mults</span></span>}<span className="stat opt"><b>{r.last60}</b> <span className="dim">last hour</span></span></>}
+    {eng && t && r && STATS.map(([k, l, , f]) => set.look.top.includes(k) && (k !== 'mults' || t.mults > 0) && <span key={k} className={'stat' + (k === 'points' || k === 'contacts' ? '' : ' opt')}><b>{f(eng, now)}</b> <span className="dim">{l}</span></span>)}
     <span className="grow" />
     <div className="lamps">
       <UpdateLamp />
@@ -81,7 +87,8 @@ function Top() {
       {set.wsjt.on && <Lamp on={Object.values(ws).some(w => now - w.at < 60000)} l="WSJT-X" t="WSJT-X link" go={() => panels.open('wsjt')} />}
       {set.score.on && <Lamp on={!!ls?.ok} bad={ls ? !ls.ok : false} l="Score post" t={ls?.text ?? 'Nothing posted yet'} go={() => dlg('settings', 'share')} />}
     </div>
-    <button className="find" onClick={() => dlg('palette')}><Search size={14} /><span className="opt">Find anything</span><kbd>{pretty(k ?? '')}</kbd></button>
-    <button className="plain clock" title="UTC" onClick={() => { dlg('settings', 'look'); focus }}><D v={utc(now, true)} />{set.look.clock === 'both' && <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} here</span>}</button>
+    {set.look.side === 'off' && <button className="b plain ico" aria-label="Settings" title="Settings (Ctrl ,)" onClick={() => dlg('settings')}><Cog size={17} /></button>}
+    <button className="find" onClick={() => dlg('palette')}><Search size={14} /><span className="opt">Find</span><kbd>{pretty(k ?? '')}</kbd></button>
+    <button className="plain clock" title="UTC" onClick={() => dlg('settings', 'look/Screens')}><D v={utc(now, true)} />{set.look.clock === 'both' && <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} here</span>}</button>
   </header>
 }

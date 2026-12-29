@@ -35,8 +35,12 @@ Settings, Updates.
 - CW by WinKeyer, radio or serial line, RTTY and PSK, voice messages, WSJT-X link
 - Clusters, bandmap, two radios, several computers on one log
 - Practice mode with a pretend radio and callers
+- A side bar that swaps between screens for contesting, the radio, listening, digital
+  and the rotor. Each one stays the way you left it
+- High contrast, red night colors, color blind safe spots, big buttons, any text size,
+  and a voice that reads out dupes, mults and the frequency
 
-`Ctrl Space` finds any setting or command. Drop an ADIF, `ham.s3db`, `.udc`,
+`Ctrl Space` finds any setting or command, `Alt 1` to `Alt 9` swap screens. Drop an ADIF, `ham.s3db`, `.udc`,
 `.mc` or call history file on the window to import it.
 
 Most of this has only been tested against simulated gear so far. The contest

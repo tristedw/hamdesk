@@ -8,7 +8,7 @@ import { ALLB, Num, Port, Tog, Txt, usePorts, type Set2 } from './settings.tsx'
 export function RotorList({ s, set }: { s: Settings; set: Set2 }) {
   const [ports, load] = usePorts(), live = useS(x => x.rotors), names = s.rotors.map(r => r.name.trim().toLowerCase())
   const pick = (i: number, name: string) => { const m = ROTORS.find(x => x.name === name); if (m) set(x => { const r = x.rotors[i]; r.kind = m.kind; r.model = m.name; r.net = false; if (m.baud) r.port.baud = m.baud; if (m.tcp) r.tcpPort = m.tcp }) }
-  return <><h3>Rotors</h3>
+  return <>
     {!s.rotors.length && <p className="dim">None yet. Add one, then pick what controls it. The practice rotor needs no hardware.</p>}
     {s.rotors.map((r, i) => { const m = modelOf(r), st = live[r.id], wire = onPort(r.kind), net = r.kind === 'ownweb' || r.kind === 'rotctld' || r.kind === 'pst'
       return <section key={r.id} className="col" style={{ gap: 11 }}><h3 className="row">{r.name}{r.kind !== 'none' && <span className={'lamp' + (st?.online ? ' on' : ' bad')} style={{ fontWeight: 400 }}><i />{st?.online ? (st.az >= 0 ? `Connected, at ${Math.round(st.az) % 360}` : 'Connected') : st?.msg || 'Not answering yet'}</span>}</h3>

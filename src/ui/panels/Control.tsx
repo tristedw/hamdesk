@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { ArrowLeft, ArrowRight, Square } from 'lucide-react'
 import { dlg, fail, freq, modeAt, radio, radioNr, setCfg, toast, two, useS, vfoOf } from '../store.ts'
 import { MEM_MODE, MENU450, PMS, TONES, csvMem, memCsv, menuRaw, menuVal, peaks, sUnits, show, type Ctl, type CtlGroup, type MemCh, type MenuItem } from '../../core/control.ts'
-import { D, Seg, Void, pick, save, useSize, useView } from '../bits.tsx'
+import { D, Seg, Void, pick, save, spotIn, useSize, useView } from '../bits.tsx'
 import { qsy, setMode, spotOk, typeCall } from '../logic.ts'
 import { SEEK, pass, seek, seekRange, seekStop, type SeekCfg } from '../seek.ts'
 import { rpc } from '../rpc.ts'
@@ -10,14 +10,14 @@ import { Talk } from '../talk.tsx'
 
 type Tab = 'knobs' | 'mem' | 'menu'
 export default function Control() {
-  const i = useS(s => s.act), nr = useS(s => radioNr(s.act, s)), p = useS(s => s.panels[nr - 1]), kind = useS(s => s.set.rigs[nr - 1].kind), r = useS(s => radio(s.act, s)), both = useS(s => two(s)), [tab, setTab] = useState<Tab>('knobs')
+  const i = useS(s => s.act), nr = useS(s => radioNr(s.act, s)), p = useS(s => s.panels[nr - 1]), kind = useS(s => s.set.rigs[nr - 1].kind), r = useS(s => radio(s.act, s)), both = useS(s => two(s)), [tab, setTab] = useState<Tab>('knobs'), [ref, { h }] = useSize<HTMLDivElement>()
   useEffect(() => { const f = () => { rpc.watch(nr).catch(() => {}) }; f(); const t = setInterval(f, 4000); return () => clearInterval(t) }, [nr])
   if (kind === 'none') return <div className="p"><Void act="Set up a radio" run={() => dlg('settings', 'radio')}>Connect a radio and all its knobs show up here.</Void></div>
   const t = (tab === 'mem' && !p?.mem) || (tab === 'menu' && !p?.menu) ? 'knobs' : tab
   return <div className="p rc">
     {(p?.mem || both) && <div className="bar">{both && <b>{r.name || `Radio ${nr}`}</b>}{p?.mem && <Seg label="Show" v={t} o={[['knobs', 'Controls'], ['mem', 'Memories'], ['menu', 'Radio menu']]} set={setTab} />}<span className="grow" />{p?.menu && <Power nr={nr} on={r.connected} />}</div>}
     {!r.connected && <p className="rc-off" role="status">{r.error || 'The radio is not answering.'} <button className="plain k-qso" onClick={() => dlg('settings', 'radio')}>Check the port</button></p>}
-    <div className="scroll pad">{t === 'knobs' ? <Knobs i={i} nr={nr} spec={p?.spec ?? []} /> : t === 'mem' ? <Memories key={nr} i={i} nr={nr} /> : <Menus key={nr} nr={nr} />}</div>
+    <div className={'scroll pad' + (h < 560 ? ' low' : '')} ref={ref}>{t === 'knobs' ? <Knobs i={i} nr={nr} spec={p?.spec ?? []} h={h} /> : t === 'mem' ? <Memories key={nr} i={i} nr={nr} /> : <Menus key={nr} nr={nr} />}</div>
   </div>
 }
 function Power({ nr, on }: { nr: number; on: boolean }) {
@@ -29,9 +29,12 @@ function Sure({ text, yes, run, end }: { text: string; yes: string; run: () => v
 
 // ---- controls
 const HEAD: [CtlGroup, string][] = [['rx', 'Receive'], ['filter', 'Filter'], ['tx', 'Transmit'], ['cw', 'CW'], ['fm', 'FM'], ['dial', 'Radio']]
-function Knobs({ i, nr, spec }: { i: number; nr: number; spec: Ctl[] }) {
+function Knobs({ i, nr, spec, h }: { i: number; nr: number; spec: Ctl[]; h: number }) {
+  const [at, setAt] = useView<CtlGroup>('rc.group', 'rx'), l = HEAD.map(([g, n]) => ({ g, n, c: spec.filter(x => x.g === g && !UP.has(x.id)) })).filter(x => x.c.length || x.g === 'tx'), g1 = l.find(x => x.g === at) ?? l[0]
+  const box = ({ g, n, c }: typeof g1) => <Group key={g} nr={nr} title={n} list={c} first={g === 'tx' ? <Send i={i} nr={nr} /> : null} />
+  // with room for it show every group, otherwise one at a time
   return <><div className="rc-top"><Needle nr={nr} /><Vfo i={i} nr={nr} spec={spec} /></div><SeekBar i={i} nr={nr} />
-    <div className="rc-cols">{HEAD.map(([g, l]) => { const c = spec.filter(x => x.g === g && !UP.has(x.id)); return c.length || g === 'tx' ? <Group key={g} nr={nr} title={l} list={c} first={g === 'tx' ? <><Talk i={i} /><Send i={i} nr={nr} /></> : null} /> : null })}</div></>
+    {h > 700 || l.length < 2 ? <div className="rc-cols">{l.map(box)}</div> : <><div className="tabs" role="group" aria-label="Controls">{l.map(x => <button key={x.g} className={x === g1 ? 'on' : ''} aria-pressed={x === g1} onClick={() => setAt(x.g)}>{x.n}</button>)}</div><div className="rc-one">{box(g1)}</div></>}</>
 }
 /** these sit next to the frequency instead */
 const UP = new Set(['copy', 'ab', 'vm', 'bandup', 'banddn', 'lock'])
@@ -110,7 +113,7 @@ function SeekBar({ i, nr }: { i: number; nr: number }) {
       <select aria-label="Where to look" value={c.where} onChange={e => up({ where: e.target.value as SeekCfg['where'], ...(e.target.value === 'own' ? { lo: Math.round(lo / 1000), hi: Math.round(hi / 1000) } : {}) })}><option value="part">This part of the band</option><option value="band">Whole band</option><option value="own">My own range</option></select>
       <select aria-label="On a signal" value={c.stay} onChange={e => up({ stay: +e.target.value })}>{STAY.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><button className="b sm" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}</button></div>
     {(more || c.where === 'own') && <div className="rc-more">{c.where === 'own' && <><label>From <Khz v={c.lo} set={lo => up({ lo })} /></label><label>to <Khz v={c.hi} set={hi => up({ hi })} /> kHz</label></>}{more && <><label title="Lower finds weaker signals, higher skips more noise">Louder than noise by <input type="range" min={3} max={36} step={1} value={c.over} onChange={e => up({ over: +e.target.value })} /> <output>{c.over} dB</output></label><label>Step <select value={c.step} onChange={e => up({ step: +e.target.value })}><option value={0}>Fits the mode</option>{[50, 100, 200, 500, 1000, 2500, 5000, 10000].map(s => <option key={s} value={s}>{s < 1000 ? `${s} Hz` : `${s / 1000} kHz`}</option>)}</select></label><label>Speed <select value={c.dwell} onChange={e => up({ dwell: +e.target.value })}><option value={30}>Fast</option><option value={60}>Normal</option><option value={150}>Careful</option></select></label><label className="chk"><input type="checkbox" checked={c.worked} onChange={e => up({ worked: e.target.checked })} />Pass over stations I worked</label><label className="chk" title="The meter falls back quicker, so weak signals next to strong ones are not missed"><input type="checkbox" checked={c.fast} onChange={e => up({ fast: e.target.checked })} />Fast AGC meanwhile</label></>}</div>}
-    <div className="plate rc-strip" ref={ref} title="Click to tune" onClick={e => { const x = e.clientX - e.currentTarget.getBoundingClientRect().left, z = lo + (x / w) * (hi - lo), p = found.filter(q => Math.abs(px(q.f) - x) < 9).sort((a, b) => Math.abs(px(a.f) - x) - Math.abs(px(b.f) - x))[0]; qsy(i, p ? p.f : Math.round(z / 100) * 100); if (p?.call) typeCall(i, p.call) }}>{w > 0 && <svg aria-hidden="true">
+    <div className="plate rc-strip" ref={ref} title="Click to tune" onClick={e => { const [x] = spotIn(e, e.currentTarget), z = lo + (x / w) * (hi - lo), p = found.filter(q => Math.abs(px(q.f) - x) < 9).sort((a, b) => Math.abs(px(a.f) - x) - Math.abs(px(b.f) - x))[0]; qsy(i, p ? p.f : Math.round(z / 100) * 100); if (p?.call) typeCall(i, p.call) }}>{w > 0 && <svg aria-hidden="true">
       {Array.from({ length: Math.min(60, Math.floor(hi / 1000 / st) - Math.ceil(lo / 1000 / st) + 1) }, (_, k) => (Math.ceil(lo / 1000 / st) + k) * st).map(k => <g key={k}><line x1={px(k * 1000)} x2={px(k * 1000)} y1={base} y2={base + 4} stroke="#2a2416" /><text x={Math.max(16, Math.min(w - 16, px(k * 1000)))} y={h - 3} fontSize={10.5} textAnchor="middle">{k}</text></g>)}
       <line x1={0} x2={w} y1={base} y2={base} stroke="#2a2416" />{path && <path d={path} fill="#2a6a72" fillOpacity={0.55} stroke="#1f5560" strokeWidth={1} />}{lim > 0 && <line x1={0} x2={w} y1={lim} y2={lim} stroke="#8a5a1a" strokeDasharray="3 4" />}
       {found.map(p => { const x = px(p.f), t = p.call || (p.f / 1000).toFixed(1), free = x - 18 > end; if (free) end = x + t.length * 6 - 8; return <g key={p.f}><path d={`M${x - 4} ${y(p.db) - 8}h8l-4 6z`} fill="#ab2318" />{free && <text x={Math.max(18, Math.min(w - 20, x))} y={Math.max(10, y(p.db) - 11)} fontSize={10.5} fontWeight={500} textAnchor="middle">{t}</text>}</g> })}

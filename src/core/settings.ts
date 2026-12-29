@@ -39,6 +39,26 @@ export interface KeyMacro { keys: string; label: string; text: string }
 export interface UdpTarget { radio: string; contact: string; score: string; spots: string; lookup: string; app: string; on: boolean }
 export interface CmdButton { label: string; text: string }
 
+export interface Look {
+  theme: 'light' | 'dark' | 'night' | 'auto'; scale: number; density: 'cozy' | 'compact' | 'roomy'; colors: Record<string, string>; clock: 'utc' | 'both'
+  contrast: 'normal' | 'high'
+  /** spot colors that stay apart for people who mix up red and green, or blue and yellow */
+  vision: 'usual' | 'redgreen' | 'blueyellow'
+  accent: string
+  /** taller buttons and boxes, for fingers and shaky hands */
+  big: boolean
+  bold: boolean
+  still: boolean
+  /** no shading, so a remote desktop has less to send */
+  plain: boolean
+  dial: 'auto' | 'full' | 'slim' | 'off'
+  fkeys: 'all' | 'six' | 'off'
+  top: string[]
+  side: 'left' | 'right' | 'off'
+  screens: string[]
+}
+export interface Access { speak: boolean; check: boolean; logged: boolean; freq: boolean; notes: boolean; voice: string; rate: number; vol: number; phonetic: boolean; flash: boolean }
+
 export interface Settings {
   setupDone: boolean
   station: Station
@@ -93,7 +113,8 @@ export interface Settings {
   view: Record<string, unknown>
   /** mults to expect, by contest, for the short list */
   expected: Record<string, string[]>
-  look: { theme: 'light' | 'dark' | 'auto'; scale: number; density: 'cozy' | 'compact'; colors: Record<string, string>; clock: 'utc' | 'both' }
+  look: Look
+  access: Access
   layouts: Record<string, unknown>
   ctyDate: string
   scpDate: string
@@ -105,6 +126,8 @@ const port = (baud = 38400): PortCfg => ({ path: '', baud, data: 8, parity: 'non
 export const rigCfg = (nr: number): RigCfg => ({ kind: 'none', model: '', name: nr === 1 ? 'Radio 1' : 'Radio 2', port: port(), host: '127.0.0.1', tcpPort: nr === 1 ? 4532 : 4533, civ: 0x94, poll: 200, scope: true, offset: 0, filterWide: '', filterNarrow: '' })
 export const fskCfg = (): FskCfg => ({ kind: 'afsk', port: port(9600), line: 'RTS', ptt: 'none', keyPin: false })
 export const keyerCfg = (nr: 1 | 2): KeyerCfg => ({ kind: 'none', port: port(1200), line: 'DTR', pttLine: 'none', host: '127.0.0.1', tcpPort: 6789, out: nr, lead: 30, tail: 20, weight: 50, paddle: 'iambicB', swap: false, autospace: false, sidetone: 600, potMin: 15, potRange: 30, usePot: false, comp: 0, firstExt: 0 })
+
+export const lookNow = (): Look => ({ theme: 'auto', scale: 1, density: 'cozy', colors: {}, clock: 'utc', contrast: 'normal', vision: 'usual', accent: '', big: false, bold: false, still: false, plain: false, dial: 'auto', fkeys: 'all', top: ['points', 'contacts', 'mults', 'hour'], side: 'left', screens: ['Contester', 'Radio', 'Listen', 'Digital', 'Rotor'] })
 
 export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
   return {
@@ -134,7 +157,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
     rotors: [], rotorShare: { on: false, port: 12040, send: '127.0.0.1:13010' }, aim: { presets: [], beam: 60 }, antennas: [], autoAntenna: false,
     tune: { ssbStep: 100, cwStep: 20, pgStep: 1000, ssbTol: 500, cwTol: 300, wipeOnQsy: true, autoRun: true, resetRx: true, modeFrom: 'radio', always: 'CW', topAfterLog: false, spotMode: false, snap: true }, plan: {},
     log: { warnZone: true, showQ: true, keepSerial: true, clearExchOnCall: true, historyOn: true, confirmDelete: true, mouseTune: true, markUnknown: true, skipNonMults: false },
-    keys: {}, macros: [], view: {}, expected: {}, look: { theme: 'auto', scale: 1, density: 'cozy', colors: {}, clock: 'utc' }, layouts: {}, ctyDate: '', scpDate: '', backupDir: '', update: { auto: true },
+    keys: {}, macros: [], view: {}, expected: {}, look: lookNow(), access: { speak: false, check: true, logged: true, freq: true, notes: true, voice: '', rate: 1.2, vol: 1, phonetic: false, flash: false }, layouts: {}, ctyDate: '', scpDate: '', backupDir: '', update: { auto: true },
   }
 }
 

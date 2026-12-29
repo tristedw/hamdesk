@@ -254,7 +254,7 @@ async function letters(t: string, op: string) {
     for (const c of w.toUpperCase()) { const f = `letters/${NAME[c] ?? c.toLowerCase()}.wav`; const a = (await au.wav(`${op}/${f}`)) ?? (await au.wav(`default/${f}`)); if (a) got.push(a) }
     if (got.length === w.length) out.push(...got)
     else if (get().set.audio.piper) { const a = await au.wav(await rpc.tts(/\d/.test(w) && /[A-Z]/i.test(w) ? phonetic(w) : w)); if (a) out.push(a) }
-    else toast('Record letters and numbers, or set up a Piper voice, to say calls', 'info', { label: 'Open voice settings', run: () => dlg('settings', 'audio') })
+    else toast('Record letters and numbers, or set up a Piper voice, to say calls', 'info', { label: 'Open voice settings', run: () => dlg('settings', 'audio/Computer voice') })
   }
   return out
 }

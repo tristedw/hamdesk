@@ -3,7 +3,8 @@ import * as pile from './pileup.ts'
 import * as L from './logic.ts'
 import * as au from './audio.ts'
 import { rpc } from './rpc.ts'
-import { panels } from './layout.ts'
+import { SCREENS, panels } from './layout.ts'
+import { whereAmI } from './say.ts'
 import { seek } from './seek.ts'
 
 export interface Action { id: string; label: string; group: string; keys?: string[]; entry?: boolean; run: () => void; words?: string }
@@ -156,6 +157,11 @@ add('App', 'settings', 'Settings', 'Ctrl+,', () => dlg('settings'))
 add('App', 'keys', 'Change keyboard shortcuts', '', () => dlg('settings', 'keys'))
 add('App', 'wizard', 'Run setup again', '', () => dlg('setup'))
 add('App', 'theme', 'Light or dark', '', () => { const d = document.documentElement.dataset.theme === 'dark'; setCfg(s => { s.look.theme = d ? 'light' : 'dark' }) })
+add('App', 'bigger', 'Bigger text', 'Ctrl+=', () => zoom(1), { words: 'zoom size' })
+add('App', 'smaller', 'Smaller text', 'Ctrl+-', () => zoom(-1), { words: 'zoom size' })
+add('App', 'speak', 'Speak what happens, on and off', '', () => { const on = !get().set.access.speak; setCfg(s => { s.access.speak = on }); toast(on ? 'HamDesk speaks now' : 'HamDesk is quiet') }, { words: 'voice screen reader blind' })
+add('App', 'where', 'Say where I am: frequency, mode, call, score', 'Ctrl+Alt+W', () => whereAmI(), { words: 'speak voice' })
+add('App', 'access', 'Accessibility settings', '', () => dlg('settings', 'access'), { words: 'vision color blind contrast big text speak' })
 add('App', 'update', 'Check for a new version', '', () => { dlg('settings', 'updates'); rpc.checkUpdate().catch(fail) })
 add('App', 'cty', 'Update the country file', '', () => { toast('Getting the country file'); rpc.updateCty().then(v => toast(`Country file ${v} is in`)).catch(e => toast(`Could not get it: ${e.message}`, 'error')) })
 add('App', 'scp', 'Update the check partial calls', '', () => { toast('Getting the call list'); rpc.updateScp().then(() => toast('Call list updated')).catch(e => toast(`Could not get it: ${e.message}`, 'error')) })
@@ -163,6 +169,8 @@ add('App', 'pileup', 'Practice pileup on or off', '', () => pile.toggle())
 add('App', 'restart', 'Reconnect the radios', '', () => { rpc.restartRadios(); toast('Reconnecting') })
 add('App', 'folder', 'Open the HamDesk folder', '', () => { rpc.openFolder() })
 add('App', 'help', 'Keyboard shortcuts', 'Ctrl+/', () => dlg('shortcuts'))
+
+function zoom(by: number) { const n = Math.round(Math.min(1.8, Math.max(0.8, get().set.look.scale + by * 0.05)) * 100) / 100; setCfg(s => { s.look.scale = n }) }
 
 async function record(n: number) {
   const s = get()
@@ -176,8 +184,10 @@ async function record(n: number) {
 export const actions = A
 export const PANELS: [string, string][] = [['entry', 'Entry'], ['entry2', 'Entry 2'], ['bandmap', 'Bandmap'], ['bandmap2', 'Bandmap 2'], ['log', 'Log'], ['control', 'Radio control'], ['check', 'Check'], ['needed', 'Needed now'], ['mults', 'Multipliers'], ['move', 'Move mults'], ['map', 'Map'], ['rate', 'Rate'], ['score', 'Score'], ['stats', 'Statistics'], ['dupes', 'Dupe sheet'], ['cluster', 'Cluster'], ['team', 'Team'], ['skeds', 'Skeds'], ['spectrum', 'Spectrum'], ['cwread', 'CW reader'], ['keyboard', 'Keyboard'], ['digi', 'Digital'], ['wsjt', 'WSJT-X'], ['rotor', 'Rotor']]
 for (const [id, label] of PANELS) add('Panels', 'p:' + id, `Show ${label}`, id === 'log' ? 'Ctrl+L' : '', () => panels.open(id))
-for (const l of ['Simple', 'Contester', 'Two radios', 'Team', 'Digital', 'Radio']) add('Panels', 'l:' + l, `Use the ${l} layout`, '', () => panels.preset(l))
-add('Panels', 'savelayout', 'Save this layout', '', () => dlg('savelayout'))
+for (const [n, l] of SCREENS) add('Screens', 'l:' + n, `Go to the ${l} screen`, '', () => panels.go(n), { words: 'layout ' + n })
+for (let k = 0; k < 9; k++) add('Screens', 'scr' + k, `Screen ${k + 1} in the side bar`, `Alt+${k + 1}`, () => { const n = get().set.look.screens[k]; if (n) panels.go(n) })
+add('Screens', 'resetscreen', 'Put this screen back how it came', '', () => panels.go((get().set.view.screen as string) ?? 'Contester', true), { words: 'layout reset' })
+add('Screens', 'savelayout', 'Save this as a new screen', '', () => dlg('savelayout'))
 
 // ---- keys
 export const keysOf = (a: Action, over = get().set.keys) => (over[a.id] !== undefined ? over[a.id].split(' ').filter(Boolean) : (a.keys ?? []))

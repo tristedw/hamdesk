@@ -3,7 +3,7 @@ import { Chk, Fld } from './bits.tsx'
 
 export function PttSet({ s, set }: { s: Settings; set: (f: (x: Settings) => void) => void }) {
   const t = s.talk
-  return <><h3>Push to talk</h3>
+  return <>
     <div className="form">
       <Fld l="Talk key" hint="The Hold to talk button works without one"><select value={t.key} onChange={e => { const v = e.target.value; set(x => { x.talk.key = v }) }}><option value="">None</option>{TALK_KEYS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Fld>
       {t.key && <Fld l="How it works"><select value={t.way} onChange={e => { const v = e.target.value as typeof t.way; set(x => { x.talk.way = v }) }}><option value="hold">Sends while I hold it</option><option value="toggle">Press to start, press to stop</option></select></Fld>}

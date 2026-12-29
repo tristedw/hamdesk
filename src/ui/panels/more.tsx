@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bandAt, cty, dlg, fail, freq, get, grpAt, modeAt, put, radioNr, setCfg, setEn, toast, useS, type Decode } from '../store.ts'
 import * as L from '../logic.ts'
-import { Seg, Void, copy, tick, useView, khz, menu, save, useSize, utc, css } from '../bits.tsx'
+import { Seg, Void, copy, tick, useView, khz, menu, save, spotIn, useSize, utc, css } from '../bits.tsx'
 import { on, rpc } from '../rpc.ts'
 import { parseSpot } from '../../core/spots.ts'
 import { isCall } from '../../core/call.ts'
@@ -120,7 +120,7 @@ export function Spectrum() {
   const [ins, setIns] = useState<MediaDeviceInfo[]>([])
   useEffect(() => { if (src !== 'radio') navigator.mediaDevices.enumerateDevices().then(l => setIns(l.filter(d => d.kind === 'audioinput'))) }, [src, have])
   useEffect(() => { rng.current = null; setHave(false) }, [nr, b, src, zoom])
-  const top = Math.max(60, Math.floor((h - 4) * 0.42)), at = (e: React.MouseEvent) => { const r = rng.current; if (!r) return 0; const x = e.clientX - ref.current!.getBoundingClientRect().left; return r.lo + (x / w) * (r.hi - r.lo) }
+  const top = Math.max(60, Math.floor((h - 4) * 0.42)), at = (e: React.MouseEvent) => { const r = rng.current; if (!r) return 0; const [x] = spotIn(e, ref.current!); return r.lo + (x / w) * (r.hi - r.lo) }
   const tuned = (f: number) => { const ph = grpAt(act) === 'PH', g = ph ? 500 : 10, l = last.current; return Math.round((snap && !ph && l ? peak(st.current.avg.length ? st.current.avg : l.data, l.lo, l.hi, f, Math.max(150, ((l.hi - l.lo) / Math.max(1, w)) * 6)) : f) / g) * g }
   const opts = [{ l: tick(show.includes('spots'), 'Spots'), run: () => flip('spots') }, { l: tick(show.includes('open'), 'Clear spots to call CQ'), run: () => flip('open') }, { l: tick(show.includes('floor'), 'Noise line'), run: () => flip('floor') }, { l: tick(snap, 'Click tunes to the strongest signal nearby'), run: () => { setCfg(s => { s.tune.snap = !s.tune.snap }) } }, null, ...[[1, 'Fast'], [2, 'Medium'], [4, 'Slow']].map(([k, l]) => ({ l: tick(slow === k, `${l} waterfall`), run: () => setSlow(k as number) }))]
   const ctx = (e: React.MouseEvent) => { const f = at(e); if (!f) return; const fx = tuned(f); menu(e, [{ l: `Tune to ${khz(fx)}`, run: () => L.qsy(act, fx) }, { l: 'Mark this signal', run: () => { rpc.markBusy(fx, modeAt(act), 'Signal') } }, { l: 'Mark as in use', run: () => { rpc.markBusy(fx, modeAt(act)) } }, { l: 'Find me a clear spot', run: () => { const l = last.current; if (!l) return; const lim = [...st.current.avg].sort((a, b) => a - b), q = lim[lim.length >> 2], o = openings(st.current.avg, l.lo, l.hi, grpAt(act) === 'PH' ? 2600 : 500, q + (Math.max(q + 20, 160) - q) * 0.22)[0]; if (o) { L.qsy(act, Math.round(o.at / 10) * 10); L.setRun(act, true) } else toast('No clear spot in view') } }, null, ...opts]) }

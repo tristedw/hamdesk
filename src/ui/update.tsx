@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { dlg, fail, get, setCfg, toast, useS } from './store.ts'
 import { Chk } from './bits.tsx'
 import { rpc } from './rpc.ts'
@@ -46,4 +46,12 @@ export function Updates({ s, set }: { s: Settings; set: (f: (s: Settings) => voi
     <p className="dim">HamDesk looks for a new version each time it starts. Your logs stay where they are, and a backup is made first.</p>
     {u.notes && <><h3>New in {u.version}</h3><p className="sel notes">{plain(u.notes)}</p></>}
   </>
+}
+
+/** Bottom of the settings list, so it is on every page. */
+export function UpdateFoot() {
+  const u = useS(x => x.update), v = useS(x => x.version), [asked, setAsked] = useState(false), check = () => { setAsked(true); rpc.checkUpdate().catch(fail) }
+  const line = u.s === 'checking' ? 'Looking' : u.s === 'getting' ? `Getting ${u.version}, ${u.pct}%` : u.s === 'ready' ? `${u.version} is ready` : u.s === 'found' || u.s === 'manual' ? `${u.version} is out` : u.s === 'error' && asked ? 'Could not check' : u.s === 'current' && asked ? 'This is the newest' : ''
+  return <div className="upfoot"><span>Version {v}</span>{line && <span className="dim" role="status">{line}</span>}
+    {u.s === 'off' ? null : u.s === 'ready' ? <button className="b main" onClick={restart}>Restart to update</button> : u.s === 'found' ? <button className="b main" onClick={check}>Get {u.version}</button> : u.s === 'manual' ? <button className="b main" onClick={open}>See the update</button> : <button className="b" disabled={u.s === 'checking' || u.s === 'getting'} onClick={check}>Check for updates</button>}</div>
 }
