@@ -4,6 +4,7 @@ import { band as info, parseFreq } from '../core/bands.ts'
 import { ASK, LOOK, askNode, turnTo, web, focus, jump, qsy, setBand, autoMode, setMode, spotKind, spotOk, type SpotKind } from './logic.ts'
 import { D, khz, menu, spotIn, useSize } from './bits.tsx'
 import { rpc } from './rpc.ts'
+import { Knob } from './knob.tsx'
 import { Talk } from './talk.tsx'
 import type { StoredSpot } from '../server/cluster.ts'
 
@@ -35,8 +36,9 @@ function Dial({ i, act }: { i: number; act: boolean }) {
     <div className="read">
       {ed === null ? <button className="fq" title="Type a frequency" onClick={() => setEd('')}>{(() => { const s = (f / 1000).toFixed(2), [a, c] = s.split('.'); const k = a.padStart(4, ' '); return <><D v={k.length > 3 ? k.slice(0, -3).trim() + '.' + k.slice(-3) : a} /><small><D v={'.' + c} /></small></> })()}</button>
         : <input className="fqin" autoFocus aria-label="Frequency in kHz" placeholder="14025.5 or +5" value={ed} onChange={e => setEd(e.target.value)} onBlur={() => setEd(null)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEd(null) }} />}
+      <Knob i={i} />
       <div className="row" style={{ gap: 6 }}>
-        <select aria-label="Mode" value={mode} onChange={e => (e.target.value === 'auto' ? autoMode(i) : setMode(i, e.target.value))} style={{ minHeight: 25, padding: '1px 4px' }}>{r.connected && <option value="auto">{!auto ? 'Auto, by band' : r.auto === 'held' ? 'Back to auto' : 'Turn auto off'}</option>}{[...new Set(['CW', 'USB', 'LSB', 'RTTY', 'PSK31', 'FT8', 'FT4', 'AM', 'FM', mode])].map(m => <option key={m}>{m}</option>)}</select>
+        <select aria-label="Mode" value={mode} onChange={e => (e.target.value === 'auto' ? autoMode(i) : setMode(i, e.target.value))} style={{ minHeight: 25, padding: '1px 4px', width: 72, flex: 'none' }}>{r.connected && <option value="auto">{!auto ? 'Auto, by band' : r.auto === 'held' ? 'Back to auto' : 'Turn auto off'}</option>}{[...new Set(['CW', 'USB', 'LSB', 'RTTY', 'PSK31', 'FT8', 'FT4', 'AM', 'FM', mode])].map(m => <option key={m}>{m}</option>)}</select>
         <button className={'b sm' + (r.split ? ' on' : '')} title={r.split ? `Sending on ${khz(tx)}` : 'Split'} onClick={() => rpc.split(radioNr(i), !r.split).catch(fail)}>{r.split ? `TX ${khz(tx)}` : 'Split'}</button>
         <Talk i={i} />
         {r.ritOn && r.rit !== 0 && <button className="b sm on" title="Clear RIT" onClick={() => rpc.rit(radioNr(i), 0, false)}>RIT {r.rit}</button>}

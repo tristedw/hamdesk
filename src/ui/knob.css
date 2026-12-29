@@ -1,0 +1,11 @@
+/* tuning knob: a ribbed edge that stays put in the light, and a cap with a finger dip that turns */
+.knob { position: relative; flex: none; width: 58px; height: 58px; border-radius: 50%; cursor: ew-resize; touch-action: none; background: var(--key); border: 1px solid var(--key-edge); box-shadow: 0 2px 0 var(--key-edge); }
+.knob i { position: absolute; inset: 2px; border-radius: 50%; background: repeating-conic-gradient(var(--key-edge) 0 5deg, transparent 5deg 12deg); }
+.knob i::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--key); box-shadow: 0 0 0 1px var(--key-edge); }
+.knob i::after { content: ''; position: absolute; left: 50%; top: 14%; width: 24%; height: 24%; margin-left: -12%; border-radius: 50%; background: var(--accent); }
+.knob:hover, .knob.held { border-color: var(--accent); }
+.knob:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.read { position: relative; } .read > .knob { position: absolute; right: 0; top: 0; }
+.slim .knob { width: 36px; height: 36px; } .slim .knob i::before { inset: 4px; } .slim .read > .knob { position: relative; }
+.dials.two:not(.slim) .knob { width: 44px; height: 44px; }
+:root[data-big] .slim .knob { width: 44px; height: 44px; }

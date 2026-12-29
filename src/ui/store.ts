@@ -145,7 +145,7 @@ export function start() {
   on('qso', applyQso)
   on('qtc', t => { get().eng?.putQtc(t); put(s => ({ rev: s.rev + 1 })) })
   on('spots', v => put(s => { const m = new Map(s.spots); for (const d of v.del) m.delete(d); for (const a of v.add) m.set(a.id, a); return { spots: m, spotRev: s.spotRev + 1 } }))
-  on('radio', r => { const o = get().radios[r.nr - 1]; put(s => { const radios = [...s.radios]; radios[r.nr - 1] = r; return { radios } }); hooks.radio(r, o) })
+  on('radio', r => { const h = hold[r.nr]; if (h && r.connected) { h.real = r; r = { ...r, [h.k]: h.hz } } else if (h) { clearTimeout(h.t); hold[r.nr] = undefined } setRadio(r) })
   on('line', l => put(s => ({ lines: [...s.lines.slice(-600), { ...l, n: (s.lines.at(-1)?.n ?? 0) + 1 }] })))
   on('node', n => put(s => ({ nodes: [...s.nodes.filter(x => x.id !== n.id), n].filter(x => s.set.clusters.some(c => c.id === x.id && c.on) || x.id === n.id) })))
   on('peers', peers => put({ peers }))
@@ -192,6 +192,24 @@ function wsjt(nr: number, m: WsMsg) {
 export const two = (s = get()) => s.set.so !== 'SO1V'
 export const radioNr = (i: number, s = get()) => (s.set.so === 'SO2R' ? i + 1 : 1)
 const none: RadioState = { nr: 1, name: '', connected: false, freqA: 14025000, freqB: 14025000, vfo: 'A', split: false, mode: 'CW', ptt: false, rit: 0, ritOn: false, narrow: false }
+function setRadio(r: RadioState) { const o = get().radios[r.nr - 1]; put(s => { const radios = [...s.radios]; radios[r.nr - 1] = r; return { radios } }); hooks.radio(r, o) }
+/** While someone turns the knob the screen is ahead of the radio, so what the radio says waits here. */
+interface Hold { k: 'freqA' | 'freqB'; hz: number; real?: RadioState; t?: ReturnType<typeof setTimeout> }
+export const hold: Record<number, Hold | undefined> = {}
+export function ahead(nr: number, k: Hold['k'], hz: number) {
+  const h = (hold[nr] ??= { k, hz }), r = get().radios[nr - 1]
+  h.k = k; h.hz = hz; clearTimeout(h.t); h.t = undefined
+  if (r && r[k] !== hz) setRadio({ ...r, [k]: hz })
+}
+/** Back to showing what the radio says, now or a bit later. */
+export function settle(nr: number, ms = 0) {
+  const h = hold[nr]
+  if (!h) return
+  clearTimeout(h.t)
+  if (ms) { h.t = setTimeout(() => settle(nr), ms); return }
+  hold[nr] = undefined
+  if (h.real) setRadio(h.real)
+}
 export const radio = (i: number, s = get()) => s.radios[radioNr(i, s) - 1] ?? none
 export const vfoOf = (i: number, s = get()): 'A' | 'B' => (s.set.so === 'SO2V' ? (i ? 'B' : 'A') : radio(i, s).vfo)
 export const freq = (i: number, s = get()) => { const r = radio(i, s); return vfoOf(i, s) === 'A' ? r.freqA : r.freqB }
