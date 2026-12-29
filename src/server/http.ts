@@ -4,13 +4,14 @@ import path from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 import { Hub, type Api } from './hub.ts'
+import { portsClosed } from './link.ts'
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.wav': 'audio/wav', '.webm': 'audio/webm', '.ico': 'image/x-icon' }
 
 export interface Running { url: string; port: number; hub: Hub; close: () => Promise<void> }
 
 /** Serves the window and its socket. Only this computer can reach it, and only with the token. */
-export function serve(o: { dir: string; ui: string; data: string; version: string; port?: number; token?: string }): Promise<Running> {
+export function serve(o: { dir: string; ui: string; data: string; version: string; port?: number; /** take another port when that one is in use */ any?: boolean; token?: string }): Promise<Running> {
   const token = o.token ?? randomBytes(24).toString('base64url')
   const socks = new Set<WebSocket>()
   const hub = new Hub(o.dir, o.data, o.version, (k, v) => { if (!socks.size) return; const s = JSON.stringify([k, v]); for (const w of socks) if (w.readyState === 1 && !(k === 'scope' && w.bufferedAmount > 200000)) w.send(s) })
@@ -23,7 +24,7 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
     const u = new URL(q.url ?? '/', 'http://x')
     if (!okHost(q)) { s.writeHead(403).end(); return }
     if (same(u.searchParams.get('t'))) { u.searchParams.delete('t'); s.writeHead(302, { 'Set-Cookie': `hamdesk${port}=${token}; HttpOnly; SameSite=Strict; Path=/`, Location: u.pathname + (u.search || '') }).end(); return }
-    if (!authed(q)) { s.writeHead(401, { 'Content-Type': 'text/plain' }).end('Open Hamdesk from its own window.'); return }
+    if (!authed(q)) { s.writeHead(401, { 'Content-Type': 'text/plain' }).end('Open HamDesk from its own window.'); return }
     if (q.method !== 'GET') { s.writeHead(405).end(); return }
     const file = (f: string, cache = false) => fs.readFile(f, (e, b) => { if (e) s.writeHead(404).end(); else s.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache ? 'max-age=31536000, immutable' : 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws:; worker-src 'self' blob:; frame-ancestors 'none'" }).end(b) })
     let p: string
@@ -59,10 +60,12 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
     })
   })
   return new Promise((ok, no) => {
-    srv.on('error', no)
-    srv.listen(o.port ?? 0, '127.0.0.1', () => {
+    let again = !!o.any && !!o.port
+    srv.on('error', e => { if (again) { again = false; srv.listen(0, '127.0.0.1') } else no(e) })
+    srv.on('listening', () => {
       port = (srv.address() as { port: number }).port
-      ok({ url: `http://127.0.0.1:${port}/?t=${token}`, port, hub, close: () => new Promise(f => { hub.close(); for (const w of socks) w.terminate(); srv.close(() => f()); srv.closeAllConnections() }) })
+      ok({ url: `http://127.0.0.1:${port}/?t=${token}`, port, hub, close: () => new Promise<void>(f => { hub.close(); for (const w of socks) w.terminate(); srv.close(() => f()); srv.closeAllConnections() }).then(() => portsClosed()) })
     })
+    srv.listen(o.port ?? 0, '127.0.0.1')
   })
 }

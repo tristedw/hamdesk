@@ -8,6 +8,7 @@ import path from 'node:path'
 import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import WebSocket, { WebSocketServer } from 'ws'
+import { regPorts } from '../src/server/link.ts'
 import { serve, type Running } from '../src/server/http.ts'
 import { bcd, unbcd, makeRig } from '../src/server/rigs.ts'
 import { rigCfg, keyerCfg, type RigCfg } from '../src/core/settings.ts'
@@ -165,4 +166,20 @@ describe('door', () => {
     const w = new WebSocket(`ws://127.0.0.1:${r.port}`, { headers: { Cookie: cookie, Origin: 'http://evil.com' } }); expect(await new Promise(f => { w.on('open', () => f('open')); w.on('error', () => f('no')) })).toBe('no')
     const g = new WebSocket(`ws://127.0.0.1:${r.port}`, { headers: { Cookie: cookie } }); await new Promise(f => g.on('open', f)); g.send(JSON.stringify([1, 'constructor', []])); expect(String(await new Promise(f => g.once('message', f)))).toContain('No such call')
   })
+})
+
+it('keeps its port, and takes another when it is in use', async () => {
+  const d = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hd-'))
+  const a = await serve({ dir: d(), ui: '.', data: 'data', version: 't' })
+  const b = await serve({ dir: d(), ui: '.', data: 'data', version: 't', port: a.port, any: true })
+  expect(b.port).not.toBe(a.port)
+  await a.close()
+  const c = await serve({ dir: d(), ui: '.', data: 'data', version: 't', port: a.port, any: true })
+  expect(c.port).toBe(a.port)
+  await b.close(); await c.close()
+})
+
+it('finds virtual ports in the Windows registry', () => {
+  const t = '\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM\r\n    \\Device\\Silabser0    REG_SZ    COM3\r\n    \\Device\\com0com10    REG_SZ    COM5\r\n\r\n'
+  expect(regPorts(t)).toEqual([{ path: 'COM3', name: '' }, { path: 'COM5', name: 'virtual port' }])
 })

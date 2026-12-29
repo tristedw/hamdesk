@@ -20,7 +20,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
-  app.whenReady().then(start).catch(e => { dialog.showErrorBox('Hamdesk could not start', String(e?.message ?? e)); app.quit() })
+  app.whenReady().then(start).catch(e => { dialog.showErrorBox('HamDesk could not start', String(e?.message ?? e)); app.quit() })
 }
 
 async function start() {
@@ -32,7 +32,12 @@ async function start() {
     })
     if (up.resume()) { app.exit(); return }
   }
-  run = await serve({ dir, ui: path.join(__dirname, 'ui'), data: path.join(__dirname, 'data'), version: pkg.version })
+  // same port every time, sound device ids change with the address
+  const at = path.join(user, 'port.json')
+  let last = 0
+  try { last = +JSON.parse(fs.readFileSync(at, 'utf8')).port || 0 } catch { /* first run */ }
+  run = await serve({ dir, ui: path.join(__dirname, 'ui'), data: path.join(__dirname, 'data'), version: pkg.version, port: last, any: true })
+  if (run.port !== last) try { fs.writeFileSync(at, JSON.stringify({ port: run.port })) } catch { /* picked again next time */ }
   run.hub.updater = up
   const origin = `http://127.0.0.1:${run.port}`
   const mine = (u: string) => { try { return new URL(u).origin === origin } catch { return false } }
@@ -51,7 +56,7 @@ async function start() {
   let b: Partial<Electron.Rectangle> & { max?: boolean } = {}
   try { b = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* first run */ }
   const seen = b.x !== undefined && screen.getAllDisplays().some(d => b.x! >= d.bounds.x - 50 && b.x! < d.bounds.x + d.bounds.width - 100 && b.y! >= d.bounds.y - 50 && b.y! < d.bounds.y + d.bounds.height - 100)
-  win = new BrowserWindow({ width: b.width ?? 1440, height: b.height ?? 900, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 720, minHeight: 480, title: 'Hamdesk', backgroundColor: '#17282c', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
+  win = new BrowserWindow({ width: b.width ?? 1440, height: b.height ?? 900, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 720, minHeight: 480, title: 'HamDesk by VE7TXK', backgroundColor: '#17282c', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
   if (b.max) win.maximize()
   win.on('close', () => { if (win) fs.writeFileSync(f, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) })
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] }]) : null)
