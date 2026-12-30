@@ -28,7 +28,7 @@ import { Crew, listens, names } from './crew.tsx'
 import { Guest } from './farset.tsx'
 import { Sounds } from './sounds.tsx'
 import { onPaddle, paddleOff } from './actions.ts'
-import { UpdateLamp, useUpdateNews } from './update.tsx'
+import { UpdateLamp, UpdateSoon, useUpdateNews } from './update.tsx'
 const MapPanel = lazy(() => import('./panels/Map.tsx'))
 const RotorPanel = lazy(() => import('./panels/Rotor.tsx').then(m => ({ default: m.RotorPanel })))
 
@@ -75,7 +75,7 @@ export function App() {
     {!up && <div className="offline" role="alert">Lost touch with the logger. Trying again.</div>}
   </div>
 }
-function Toasts() { const t = useS(s => s.toasts); return <div className="toasts" aria-live="polite">{t.map(x => <div key={x.id} className={'toast ' + x.level}><span className="sel">{x.text}</span>{x.act && <button onClick={() => { x.act!.run(); drop(x.id) }}>{x.act.label}</button>}<button aria-label="Dismiss" onClick={() => drop(x.id)}><X size={14} /></button></div>)}</div> }
+function Toasts() { const t = useS(s => s.toasts); return <div className="toasts" aria-live="polite"><UpdateSoon />{t.map(x => <div key={x.id} className={'toast ' + x.level}><span className="sel">{x.text}</span>{x.act && <button onClick={() => { x.act!.run(); drop(x.id) }}>{x.act.label}</button>}<button aria-label="Dismiss" onClick={() => drop(x.id)}><X size={14} /></button></div>)}</div> }
 
 const Lamp = ({ on, bad, l, t, go }: { on: boolean; bad?: boolean; l: string; t: string; go: () => void }) => <button className={'lamp' + (bad ? ' bad' : on ? ' on' : '')} title={t} aria-label={l} onClick={go}><i /><span>{l}</span></button>
 function Top() {

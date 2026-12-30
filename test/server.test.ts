@@ -226,3 +226,18 @@ describe('talk key', () => {
     await wait(() => k.up); await wait(() => got.length === 2); expect(got).toEqual([true, false]); expect(k.up).toBe(false)
   })
 })
+
+describe('a quiet moment to restart in', () => {
+  it('comes when nobody touched it, logged or came from away', async () => {
+    const r = await app(), h = r.hub as unknown as { touched: number; logged: number; talking: number; host: unknown; noRestart: () => string }, min = 60000
+    expect(h.noRestart()).toBe('You used HamDesk a moment ago')
+    h.touched = Date.now() - 11 * min; expect(h.noRestart()).toBe('')
+    r.hub.api.ui({ busy: 'There is a call in the entry line' }); expect(h.noRestart()).toContain('entry line')
+    h.touched = Date.now() - 121 * min; expect(h.noRestart()).toBe('')
+    log(r); r.hub.saveQso(q(r, 'K1A')); expect(h.noRestart()).toContain('logged a contact')
+    h.logged = Date.now() - 31 * min; expect(h.noRestart()).toBe('')
+    const was = h.host; h.host = { busy: () => true, close: () => {}, hear: () => {} }; expect(h.noRestart()).toBe('Someone is using this station'); h.host = was
+    h.talking = 1; expect(h.noRestart()).toBe('The radio is sending'); h.talking = 0
+    r.hub.api.ui({ busy: '' }); r.hub.api.here(); expect(h.noRestart()).toBe('You used HamDesk a moment ago')
+  })
+})

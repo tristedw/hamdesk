@@ -142,7 +142,7 @@ export interface Settings {
   ctyDate: string
   scpDate: string
   backupDir: string
-  update: { auto: boolean }
+  update: { auto: boolean; /** restart for it too, when nobody needs the app */ restart: boolean }
   noise: NoiseSet
 }
 
@@ -181,7 +181,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
     sdr: sdrCfg(), rotors: [], rotorShare: { on: false, port: 12040, send: '127.0.0.1:13010' }, aim: { presets: [], beam: 60 }, antennas: [], autoAntenna: false,
     tune: { ssbStep: 100, cwStep: 20, pgStep: 1000, ssbTol: 500, cwTol: 300, wipeOnQsy: true, autoRun: true, resetRx: true, modeFrom: 'radio', always: 'CW', topAfterLog: false, spotMode: false, snap: true, modeGo: true }, plan: {}, auto: { on: false, cw: 'normal', ph: 'normal', dg: 'wide' },
     log: { warnZone: true, showQ: true, keepSerial: true, clearExchOnCall: true, historyOn: true, confirmDelete: true, mouseTune: true, markUnknown: true, skipNonMults: false },
-    keys: {}, macros: [], view: {}, expected: {}, look: lookNow(), access: { speak: false, check: true, logged: true, freq: true, notes: true, voice: '', rate: 1.2, vol: 1, phonetic: false, flash: false }, layouts: {}, ctyDate: '', scpDate: '', backupDir: '', update: { auto: true },
+    keys: {}, macros: [], view: {}, expected: {}, look: lookNow(), access: { speak: false, check: true, logged: true, freq: true, notes: true, voice: '', rate: 1.2, vol: 1, phonetic: false, flash: false }, layouts: {}, ctyDate: '', scpDate: '', backupDir: '', update: { auto: true, restart: true },
     noise: noiseDefaults(),
   }
 }

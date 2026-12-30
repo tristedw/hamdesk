@@ -74,6 +74,7 @@ export class Host {
   asker?: Pal
   private ids = 0
   private last = 0
+  private came = 0
   private warned = 0
   private since0 = 0
   /** the operator's link broke, so the radio waits a moment for them */
@@ -149,7 +150,7 @@ export class Host {
       l = { id: ++this.ids, w, pal, me, name: pal?.name ?? String(m.name || 'Another computer').slice(0, 60), many, heard: Date.now(), asks: 0, no: 0 }
       // for one person the newest link counts, the old one may be dead
       if (old) { const why = 'Another computer connected to the station.'; if (was) { this.halt(why); this.op = null } this.links.delete(old); this.say(old.w, { k: 'no', why }); old.w.close() }
-      this.links.add(l)
+      this.links.add(l); this.came = Date.now()
       // the owner's other computers from before sharing take over, as they always did
       const go = was || (op ? !pal && (!many || m.take === true) : !keep && m.calm !== true)
       if (go) this.pass(l, 'The owner took over the station.', true)
@@ -339,6 +340,10 @@ export class Host {
   /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. Who listens in needs none while the radio sends. */
   rx(d: Buffer) { if (d[0] === RX) for (const l of this.links) if (l.w.readyState === 1 && (l === this.op || !this.air) && l.w.bufferedAmount < (l === this.op ? 24000 : 14000)) l.w.send(d) }
   knock(p: Pal) { this.to.knock(p) }
+  /** Someone is here and did something in the last while, or just came. */
+  busy(ms: number) { return this.on > 0 || (this.links.size > 0 && Date.now() - Math.max(this.last, this.came) < ms) }
+  /** A line for everyone who is here. */
+  all(why: string) { for (const l of this.links) this.say(l.w, { k: l.many ? 'say' : 'why', why }) }
   /** A line for whoever operates. */
   note(why: string) { this.say(this.op?.w, { k: 'why', why }) }
   again() { for (const l of this.links) this.say(l.w, { k: 'snap', snap: this.to.snap(l.pal) }) }

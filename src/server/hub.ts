@@ -67,7 +67,7 @@ export function pickAnt(l: Settings['antennas'], band: string, deg?: number) {
 }
 
 export type Emit = <K extends keyof Events>(k: K, v: Events[K]) => void
-interface UiState { focus: number; active: number; run: boolean[]; caption: string; stereo: boolean; op: string }
+interface UiState { focus: number; active: number; run: boolean[]; caption: string; stereo: boolean; op: string; /** something in the window that a restart would lose */ busy?: string }
 
 /** marks a contact that came from the other logger, so it does not go back there */
 const EXT = 'bridge'
@@ -111,6 +111,9 @@ export class Hub {
   readonly me: string
   /** set by the desktop shell, not there without a window */
   updater?: Updater
+  /** last time someone touched the window, and last contact */
+  private touched = Date.now()
+  private logged = 0
   /** the window says it is up, gives back how long that took */
   started?: () => StartTimes
 
@@ -188,6 +191,7 @@ export class Hub {
     const old = this.store.qso(q.id)
     if (old && (old.upd > q.upd || (from && old.upd === q.upd))) return
     this.store.putQso(q)
+    if (!old) this.logged = Date.now()
     this.claims.delete(`${this.eng?.def.nrPerBand ? q.band : '*'}|${q.nrS}`)
     if (q.log === this.cur?.id) { this.eng?.put(q); this.emit('qso', q) }
     this.net?.all({ t: 'qso', q }, from)
@@ -1099,6 +1103,8 @@ export class Hub {
     backup: () => this.backup(),
     checkUpdate: async () => { await this.updater?.check(true); return this.updater?.state ?? null },
     started: () => this.started?.() ?? null,
+    here: () => { this.touched = Date.now() },
+    laterUpdate: () => { this.updater?.later() },
     restartUpdate: () => { if (!this.updater) throw new Error('No update is ready'); this.updater.restart() },
     recover: (sinceMs: number) => { let n = 0; const seen = new Set<string>(); for (const j of this.store.journal()) { const q = JSON.parse(j.v) as Qso; if (j.kind !== 'qso' || seen.has(q.id) || q.log !== this.cur?.id || q.ts < sinceMs) continue; seen.add(q.id); if (!q.deleted && !this.store.qso(q.id)) { this.store.putQso(q, false); n++ } } this.reopen(); return n },
     openFolder: (which: '' | 'wav' | 'backups' | 'rec' = '') => { const p = path.join(this.dir, which); execFile(process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open', [p], () => {}); return p },
@@ -1145,6 +1151,20 @@ export class Hub {
     return res
   }
 
+  /** Why this is a bad moment to restart, or empty. */
+  noRestart() {
+    const min = 60000, idle = Date.now() - this.touched
+    if (this.talking || this.txNow.some(Boolean) || this.radios().some(r => r.ptt)) return 'The radio is sending'
+    if (this.host?.busy(30 * min)) return 'Someone is using this station'
+    if ([...this.rotors.values()].some(r => r.s.online && r.s.st !== 'idle')) return 'The rotor is turning'
+    if (this.seeks.some(s => s?.on) || this.sdr.hooking || this.farHook) return 'HamDesk is moving the dial'
+    if (Date.now() - this.logged < 30 * min) return 'You logged a contact in the last half hour'
+    if (this.ui.busy && idle < 120 * min) return this.ui.busy
+    // someone at a station far away may just be listening
+    if (idle < (this.far?.up ? 30 : 10) * min) return 'You used HamDesk a moment ago'
+    return ''
+  }
+  soonRestart(version: string) { this.host?.all(`The station restarts in a minute for HamDesk ${version}. It comes back by itself.`) }
   /** The window is gone, so nobody can let go of the button. */
   left() { if (this.talking && !this.hold?.up) this.talkEnd(); if (this.far) for (const nr of [1, 2]) if (this.txNow[nr - 1]) this.stopTx(nr) }
   close() { this.sdr.close(); this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }

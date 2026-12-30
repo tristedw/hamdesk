@@ -9,6 +9,7 @@ export class Seek {
   private why = 'Stopped'
   private at = 0
   constructor(private rig: Rig, private o: SeekOpt, private say: (s: Omit<SeekState, 'nr'>) => void) {}
+  get on() { return !this.dead }
   /** Someone tuned somewhere else, so stop and stay there. */
   leave() { this.at = 0; this.stop() }
   stop(why = 'Stopped') { if (!this.dead) { this.dead = true; this.why = why } }

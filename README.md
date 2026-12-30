@@ -368,14 +368,21 @@ line. If your CW breaks up on the way, raise **Paddle delay** on the same page.
 
 ## Updates
 
-HamDesk looks for a new version when it starts, downloads it, and puts it in when you close
-the app. To do it now, press **Check for updates** at the bottom of Settings, then
-**Restart to update**. You can turn it off in Settings, Updates.
+HamDesk looks for a new version when it starts and every half hour, downloads it, and restarts
+for it by itself when nobody uses it. A message shows for a minute first, press **Not now** to
+put it off for four hours. It waits while the radio sends, the rotor turns, someone used the station
+in the last half hour, or you are logging. Everything opens again as it was.
+
+If a new version does not start on your computer, the one from before comes back by itself.
+
+To update right away, press **Check for updates** at the bottom of Settings, then
+**Restart to update**. You can turn both off in Settings, Updates: **Get and install new versions
+by itself** and **Restart by itself when nobody uses it**.
 
 Your logs and settings are kept, and it makes a backup first. macOS may ask for the
 microphone again after an update.
 
-Using a remote station? Update both computers.
+Using a remote station? Both computers do this on their own.
 
 ## What has been tried for real
 

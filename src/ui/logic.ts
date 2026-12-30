@@ -600,10 +600,18 @@ export const whereIs = (call: string) => side(call, cty.c, get().eng?.def.wae)
 export function follow() {
   let last = ''
   useS.subscribe(s => {
-    const u = { focus: radioNr(s.act, s), active: s.sending ? radioNr(s.sending.i, s) : radioNr(s.act, s), run: [s.en[0].run, s.en[1].run], caption: s.sending?.key ? `F${s.sending.key}` : '', stereo: s.stereo, op: s.set.op }
+    const u = { focus: radioNr(s.act, s), active: s.sending ? radioNr(s.sending.i, s) : radioNr(s.act, s), run: [s.en[0].run, s.en[1].run], caption: s.sending?.key ? `F${s.sending.key}` : '', stereo: s.stereo, op: s.set.op, busy: s.recording ? 'A recording is running' : s.cqRepeat ? 'CQ repeats by itself' : s.en.some(e => e.call || e.note) ? 'There is a call in the entry line' : s.dlg && s.dlg.k !== 'settings' ? 'A window is open in HamDesk' : '' }
     const k = JSON.stringify(u)
     if (k !== last && s.up) { last = k; rpc.ui(u).catch(() => {}) }
   })
+}
+/** Tells the server that someone is at it, so it does not restart for an update right now. */
+export function present() {
+  let last = 0
+  const here = (ms: number) => { const now = Date.now(); if (now - last < ms || !get().up) return; last = now; rpc.here().catch(() => {}) }
+  for (const k of ['keydown', 'pointerdown', 'wheel']) addEventListener(k, () => here(get().update.soon ? 0 : 5000), { capture: true, passive: true })
+  // moving over to the Not now button should not take the message away
+  addEventListener('pointermove', () => { if (!get().update.soon) here(15000) }, { passive: true })
 }
 hooks.hush = () => stop(false, false)
 hooks.foot = d => { const f = get().set.footswitch, i = get().set.so === 'SO2R' ? f.radio - 1 : get().act; if (f.action === 'ptt') { if (d) stop(false); rpc.ptt(radioNr(i), d, modeAt(i)); return } if (!d) return; if (f.action === 'enter') enter(i); else if (f.action === 'swap') { if (two()) focus(1 - get().act) } else if (f.action === 'typing') focus(i, 'call'); else if (f.action === 'esc') stop(); else if (/^f\d+$/.test(f.action)) fkey(i, +f.action[1]) }

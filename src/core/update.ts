@@ -5,6 +5,10 @@ export interface UpdateState {
   version?: string; pct?: number; notes?: string; url?: string; text?: string; at?: number
   /** set on the first start after an update went in */
   done?: string
+  /** when it restarts by itself, set for the last minute before that */
+  soon?: number
+  /** why it does not restart yet */
+  wait?: string
 }
 export interface Asset { name: string; size: number; digest?: string | null; browser_download_url: string }
 export interface Release { tag_name: string; html_url: string; body?: string | null; draft?: boolean; prerelease?: boolean; assets: Asset[] }

@@ -14,6 +14,8 @@ let win: BrowserWindow | undefined
 let up: Updater | undefined
 let coming: Promise<Running> | undefined
 let auto = true
+/** it did not get to a working window */
+let failed = false
 const born = process.getCreationTime() ?? Date.now()
 const since = () => Math.max(0, Math.round(Date.now() - born))
 const times: StartTimes = { at: Math.round(born), version: pkg.version, on: Math.round(os.uptime()), code: since() }
@@ -29,7 +31,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
-  app.whenReady().then(start).catch(e => { dialog.showErrorBox('HamDesk could not start', String(e?.message ?? e)); app.quit() })
+  app.whenReady().then(start).catch(e => { failed = true; dialog.showErrorBox('HamDesk could not start', String(e?.message ?? e)); app.quit() })
 }
 
 async function start() {
@@ -43,7 +45,7 @@ async function start() {
     }
     up = new Updater({
       fs: plainFs, version: pkg.version, repo: pkg.repository.replace('github:', ''), work: path.join(user, 'updates'), exe: process.execPath, args: process.argv.slice(1), platform: process.platform, arch: process.arch,
-      swapper: fs.readFileSync(path.join(__dirname, 'swap.cjs'), 'utf8'), api: testApi(), auto: () => run?.hub.set.update.auto ?? auto, emit: s => run?.hub.emit('update', s), quit: () => app.quit(),
+      swapper: fs.readFileSync(path.join(__dirname, 'swap.cjs'), 'utf8'), api: testApi(), auto: () => run?.hub.set.update.auto ?? auto, self: () => !!run?.hub.set.update.restart, busy: () => run?.hub.noRestart() ?? 'Starting', warn: v => run?.hub.soonRestart(v), emit: s => run?.hub.emit('update', s), quit: () => app.quit(),
     })
     if (up.resume()) { app.exit(); return }
   }
@@ -66,7 +68,8 @@ async function start() {
   let b: Partial<Electron.Rectangle> & { max?: boolean } = {}
   try { b = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* first run */ }
   const seen = b.x !== undefined && screen.getAllDisplays().some(d => b.x! >= d.bounds.x - 50 && b.x! < d.bounds.x + d.bounds.width - 100 && b.y! >= d.bounds.y - 50 && b.y! < d.bounds.y + d.bounds.height - 100)
-  win = new BrowserWindow({ width: b.width ?? 1440, height: b.height ?? 900, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 720, minHeight: 480, title: 'HamDesk by VE7TXK', ...(process.platform === 'linux' ? { icon: path.join(__dirname, 'icon.png') } : {}), backgroundColor: '#17282c', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
+  win = new BrowserWindow({ width: b.width ?? 1440, height: b.height ?? 900, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 720, minHeight: 480, title: 'HamDesk by VE7TXK', show: !up?.still, ...(process.platform === 'linux' ? { icon: path.join(__dirname, 'icon.png') } : {}), backgroundColor: '#17282c', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
+  if (up?.still) win.showInactive()
   if (b.max) win.maximize()
   let shut = false
   win.on('close', () => { shut = true; if (win) fs.writeFileSync(f, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) })
@@ -89,7 +92,16 @@ async function start() {
   // closed again while it was starting
   if (shut) return
   try { await win.loadURL(run.url) } catch (e) { if (shut) return; throw e }
-  setTimeout(() => { up?.check() }, 4000)
+  setTimeout(() => { up?.watch() }, 4000)
+  if (up) void proven(up, win)
+}
+/** Tells the swapper that this version works, once the window shows something and stays there for a while. */
+async function proven(u: Updater, w: BrowserWindow) {
+  for (let n = 0; n < 5 && !w.isDestroyed();) {
+    await new Promise(f => setTimeout(f, 2000))
+    n = await w.webContents.executeJavaScript('!!document.querySelector(".app .top")').catch(() => false) ? n + 1 : 0
+  }
+  if (!w.isDestroyed()) u.good()
 }
 /** Gives the window a moment to get on screen before the main thread is busy. */
 const shown = (w: BrowserWindow) => new Promise<void>(f => { if (w.isVisible()) setTimeout(f, 30); else { w.once('show', () => setTimeout(f, 30)); setTimeout(f, 500) } })
@@ -107,6 +119,8 @@ function testApi() { const u = process.env.HAMDESK_UPDATE_API; return u && /^htt
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', e => {
   if (!run) {
+    // closing early is not a fault of this version
+    if (!failed) up?.good()
     // closed during the start. The ports may be open already and need to close properly
     if (coming) { e.preventDefault(); const c = coming; coming = undefined; c.then(r => r.close()).catch(() => {}).finally(() => app.exit()) }
     return
@@ -114,6 +128,9 @@ app.on('will-quit', e => {
   e.preventDefault()
   const r = run
   auto = r.hub.set.update.auto
+  if (!failed) up?.good()
+  // nobody may be there to help when something won't close
+  setTimeout(() => { up?.closing(); app.exit() }, 20000)
   run = coming = undefined
   Promise.resolve(up?.state.s === 'ready' ? r.hub.api.backup() : '').then(() => r.close()).catch(() => {}).finally(() => { up?.closing(); app.exit() })
 })
