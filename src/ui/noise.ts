@@ -57,6 +57,11 @@ export function plan(n: NoiseSet, mode: string, original = false): { set: ChainS
 /** Only a radio that answers knows its mode, the one on screen may be a guess. */
 const radioMode = () => { const s = get(), nr = s.set.so === 'SO2R' ? s.act : 0; return s.radios[nr]?.connected && s.set.rigs[nr].kind !== 'sim' ? modeAt(s.act, s) : '' }
 
+let less = 1
+/** Turns the radio down while we send, 0 is off. Cleaning, the picture and the CW reader go on. */
+export function duck(to: number) { if (to !== less) { less = to; gain() } }
+function gain() { const s = get(), n = cfg(); node?.port.postMessage({ gain: n.mute || (n.muteTx && s.tx.nr > 0) ? 0 : gainOf(n.volume) * less, ch: n.ch === 'left' ? 1 : n.ch === 'right' ? 2 : 0 }) }
+
 let was = ''
 function sync() {
   const s = get(), n = cfg()
@@ -65,7 +70,7 @@ function sync() {
   if (want !== src) { src = want; if (want) start(); else stop() }
   const { set, by } = plan(n, radioMode(), useNoise.getState().original), k = JSON.stringify([set, by])
   if (k !== was) { was = k; if (ctx) post({ t: 'set', set }); up({ by, leave: set.mode === 'off', ...(set.mode === 'cw' || set.mode === 'ssb' ? { kind: set.mode } : {}) }) }
-  node?.port.postMessage({ gain: n.mute || (n.muteTx && s.tx.nr > 0) ? 0 : gainOf(n.volume), ch: n.ch === 'left' ? 1 : n.ch === 'right' ? 2 : 0 })
+  gain()
 }
 export function noiseStart() { useS.subscribe((a, b) => { if (a.ready !== b.ready || a.set !== b.set || a.radios !== b.radios || a.act !== b.act || a.en !== b.en || a.tx !== b.tx || a.host !== b.host) sync() }); useNoise.subscribe((a, b) => { if (a.original !== b.original) sync() }); navigator.mediaDevices?.addEventListener('devicechange', () => { clearTimeout(retry); retry = setTimeout(changed, 700) }); sync() }
 

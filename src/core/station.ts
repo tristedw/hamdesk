@@ -125,6 +125,12 @@ export class Fist {
   reset() { this.end = -Infinity }
 }
 
+/**
+ * How long after the last key up our own sending can still be heard coming back, in ms: the paddle delay, there and back,
+ * the sound blocks at the station, and what waits here to be played and cleaned. Without a station only the last part.
+ */
+export const echoMs = (o: { far: boolean; buffer: number; ms: number; late: number; clean: number }) => Math.min(4000, Math.round((o.far ? o.buffer + o.ms + 60 + o.late : 40) + o.clean + 120))
+
 /** Keyer settings: command letter on its serial port, and the range it takes. */
 export const BOX = {
   W: [5, 50], M: [0, 100], I: [0, 1], D: [0, 20], X: [0, 1], B: [0, 1], P: [300, 1200], K: [0, 1], Y: [0, 1], L: [12, 40], G: [30, 100],

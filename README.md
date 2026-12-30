@@ -335,6 +335,9 @@ your paddle into. Its page shows how to build and flash it.
 3. Set the paddle to **Practice, nothing goes out** and send something to try the sidetone.
 4. Set it to **Keys the radio** when you are ready.
 
+While you send, the radio's sound goes quiet and you only hear your sidetone, since your own
+CW comes back late over the link. Change that under **While I send**.
+
 Speed, sidetone, paddle and typing settings are all on that page, and every firmware version
 works. You don't need the bridge or its web page any more. If it still runs, HamDesk says so
 and can turn it off, because both would read the same port.

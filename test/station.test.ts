@@ -10,7 +10,7 @@ import { relayWhy, ticket } from '../src/server/relay.ts'
 import { proof } from '../src/server/host.ts'
 import { Paddle } from '../src/server/paddle.ts'
 import { keyerCfg, rigCfg, type Settings } from '../src/core/settings.ts'
-import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, makeCode, readCode, readRelay, useFar, type El } from '../src/core/station.ts'
+import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, echoMs, makeCode, readCode, readRelay, useFar, type El } from '../src/core/station.ts'
 import { BLOCK, Even, toInt } from '../src/core/voice.ts'
 import type { Rig } from '../src/server/rigs.ts'
 import { canWire, wire } from './fake/wire.ts'
@@ -424,6 +424,7 @@ describe('software radio at the station', () => {
   })
 })
 
+it('knows how long our own CW still comes back', () => { expect(echoMs({ far: true, buffer: 250, ms: 140, late: 130, clean: 60 })).toBe(760); expect(echoMs({ far: false, buffer: 250, ms: 0, late: 0, clean: 60 })).toBe(220); expect(echoMs({ far: true, buffer: 1000, ms: 9000, late: 0, clean: 0 })).toBe(4000) })
 describe('friends', () => {
   const add = async (s: Awaited<ReturnType<typeof start>>, name: string, may: 'listen' | 'send' = 'listen') => { const p = (await s.h.api.pals({ do: 'add', name })).list.at(-1)!; await s.h.api.pals({ do: 'may', id: p.id, may }); return { id: p.id, code: readCode((await s.h.api.pals({ do: 'code', id: p.id })).code!)! } }
   const come = async (c: NonNullable<ReturnType<typeof readCode>>, o: (s: Settings) => void = () => {}) => { const m = await via(c.relay, c.key, s => { s.far.pass = c.pass; o(s) }); return m }

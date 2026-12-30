@@ -82,6 +82,12 @@ export function PaddleSet({ s, set }: { s: Settings; set: Set2 }) {
       <div className="row"><button className="b" disabled={!p.tone || !p.vol} onClick={beep}>Play a test tone</button></div>
       {st.fw === 0 && <p>This firmware does not say when the key goes down, so only the keyer itself makes the tone.</p>}
       <p className="dim">Volume is for this computer. It plays where headphone alerts play. <button className="plain pd-link" onClick={() => dlg('settings', 'audio')}>Pick that in Sound</button></p></>}</Part>
+    <Part t="While I send"><p>Your own CW comes back late from the radio, so HamDesk turns the radio down while you send and you only hear your sidetone.</p>
+      <Fld l="Radio sound"><Seg v={p.quiet} o={[['mute', 'Off'], ['down', 'Turned down'], ['no', 'As it is']]} set={x => set(y => { y.paddle.quiet = x })} /></Fld>
+      {p.quiet !== 'no' && <><div className="pd-rows">{p.quiet === 'down' && <Slide l="Down to" v={p.low} lo={5} hi={80} step={5} unit="%" set={n => set(x => { x.paddle.low = n })} />}<Slide l="Radio back after" v={p.back} lo={0} hi={2000} step={50} unit=" ms" set={n => set(x => { x.paddle.back = n })} /></div>
+        <p className="dim">Counted from when the last of your own CW has come back. HamDesk works out the delay of the link by itself.</p>
+        <h3>Also do this over the station link for</h3>
+        <div className="chks"><Chk l="CW from keys and messages, with a sidetone here" v={p.msgs && s.cw.sidetone} set={on => set(x => { x.paddle.msgs = on; if (on) x.cw.sidetone = true })} /><Chk l="My voice" v={p.voice} set={on => set(x => { x.paddle.voice = on })} /></div></>}</Part>
     <Part t="Without HamDesk">{off ? none : !has('K') ? <p>This firmware can not type over USB, so the keyer needs HamDesk to key anything.</p> : <>
       <p>When HamDesk is closed or has no station, the keyer types into the window in front. With a remote desktop there, the script on the radio computer keys the radio.</p>
       {C('K', 'Type over USB')}
