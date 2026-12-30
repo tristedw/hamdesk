@@ -61,7 +61,8 @@ export function App() {
   useEffect(() => (ready ? listenIn() : undefined), [ready])
   useEffect(() => { const f = () => setTimeout(() => { if (!get().dlg) focus(get().act) }, 120); window.addEventListener('screen', f); return () => window.removeEventListener('screen', f) }, [])
   useEffect(() => { if (ready) qsoRec(rec).catch(() => {}) }, [ready, rec])
-  useEffect(() => { if (ready && !done && !get().dlg) dlg('setup') }, [ready, done])
+  // someone who only uses a station somewhere else has nothing to set up
+  useEffect(() => { if (ready && !done && !get().set.far.on && !get().dlg) dlg('setup') }, [ready, done])
   useUpdateNews()
   const guest = useS(s => s.host.guest), [all, setAll] = useState(false)
   useEffect(() => setAll(false), [guest])
