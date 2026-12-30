@@ -1,0 +1,11 @@
+Copyright (c) 2026 tristan. All rights reserved.
+
+This covers the trained models in this package (ssb.onnx, cw.onnx, detector.onnx),
+model.json, README.md and reference.py. No right to copy, share, sell or change them
+is given without written permission from the owner.
+You may run the models as part of HamDesk. A license on the HamDesk code does not
+cover them.
+
+It does not cover third party material. The training data sets and the GTCRN layout
+keep their own licenses, see CREDITS-models.md and LICENSE-gtcrn.txt. Audio in test/noise that
+comes from those data sets stays under CC BY 4.0.

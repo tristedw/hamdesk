@@ -18,3 +18,8 @@ Trained on
 Code
   The layer layout follows GTCRN by Rong Xiaobin, MIT, see LICENSE-gtcrn.txt.
   The models run on ONNX Runtime by Microsoft, MIT, see LICENSE-onnxruntime.txt.
+
+License of the models
+  The trained models (ssb.onnx, cw.onnx, detector.onnx) are the property of their owner,
+  all rights reserved, see LICENSE-models.txt. You may run them as part of HamDesk.
+  More on what each one was trained on is in CREDITS-models.md.

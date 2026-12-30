@@ -351,3 +351,6 @@ To put out a new version, bump `version` in `package.json`, run
 attached. Keep the file names, the updater looks for them.
 
 Country data is AD1C's Big CTY, license in `data/LICENSE-bigcty.txt`.
+
+The noise cancelling models in `data/noise` are not open source. You may run them as part of
+HamDesk, all other rights are reserved, see `data/noise/LICENSE-models.txt`.
