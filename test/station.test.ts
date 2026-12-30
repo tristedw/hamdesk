@@ -414,13 +414,20 @@ describe('software radio at the station', () => {
     const n = lines(m).length; await wait(() => lines(m).length > n + 2); expect((await m.h.api.sdrLine(14100400)).off.C).toBe(-400)
     await m.h.api.sdrCfg({ tap: 'antenna' }); await m.h.api.sdrCfg({ ifHz: 0 }); expect(await m.h.api.sdrCfg({ tap: 'if' })).toMatchObject({ ifHz: 67899000, flip: true })
   }, 30000)
-  it('lets a friend look but not change it', async () => {
+  it('lets a friend look, and change it once they may transmit', async () => {
     const d = await dongle(), r = await meet(), at = r?.at ?? AT, s = await over(at, d.on), p = (await s.h.api.pals({ do: 'add', name: 'VE7ABC' })).list[0], c = readCode((await s.h.api.pals({ do: 'code', id: p.id })).code!)!
     const m = await via(c.relay, c.key, x => { x.far.pass = c.pass }); await wait(() => m.h.far?.up && m.rig()?.s.connected, 9000)
     // lines ride along with the sound, so they cost nothing extra
     const t = setInterval(() => s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640, 7)])), 20); open.push(() => clearInterval(t))
     await m.h.api.sdrWatch(view); await wait(() => lines(m).length > 3)
-    await expect((async () => m.h.api.sdrCfg({ ppm: 9 }))()).rejects.toThrow('Only the owner'); await expect((async () => m.h.api.sdrFind())()).rejects.toThrow('Only the owner'); await expect((async () => m.h.api.sdrHook())()).rejects.toThrow('Only the owner'); expect(s.h.set.sdr.ppm).toBe(0)
+    for (const f of [() => m.h.api.sdrCfg({ ppm: 9 }), () => m.h.api.sdrCfg(), () => m.h.api.sdrFind(), () => m.h.api.sdrHook(), () => m.h.api.sdrLook(), () => m.h.api.sdrLine(14e6)]) await expect((async () => f())()).rejects.toThrow('only lets you listen')
+    expect(s.h.set.sdr.ppm).toBe(0)
+    s.h.api.setSettings({ ...structuredClone(s.h.set), sdr: { ...s.h.set.sdr, dir: 'C:\\SDR' } }); await s.h.api.pals({ do: 'may', id: p.id, may: 'send' })
+    expect(await m.h.api.sdrCfg({ ppm: 9, wide: 3e6, dir: '/tmp/bad', host: '10.0.0.9', port: 22 })).toMatchObject({ ppm: 9, wide: 3e6, dir: '', host: '', port: 0 })
+    expect(s.h.set.sdr).toMatchObject({ kind: 'rtltcp', ppm: 9, wide: 3e6, dir: 'C:\\SDR', host: '127.0.0.1', port: d.f.port })
+    expect(await m.h.api.sdrCfg({ tap: 'if' })).toMatchObject({ tap: 'if', dir: '' }); expect((await m.h.api.sdrFind()).found).toBeInstanceOf(Array)
+    await expect((async () => m.h.api.pals({ do: 'may', id: p.id, may: 'send' }))()).rejects.toThrow('Only the owner')
+    await s.h.api.pals({ do: 'may', id: p.id, may: 'listen' }); await expect((async () => m.h.api.sdrCfg({ ppm: 1 }))()).rejects.toThrow('only lets you listen'); expect(s.h.set.sdr.ppm).toBe(9)
   })
 })
 

@@ -497,8 +497,14 @@ export class Hub {
     const a = this.api, sends = (nr: number, id: string) => { const why = (this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && this.host?.may(); if (why) throw new Error(why); if (this.host?.pal) this.palCtl(nr, id) }
     // a library runs as a program, so nobody gets to load one from their own computer over the link
     const farCfg = (p?: Partial<SdrCfg>) => { if (/^\s*[\\/]{2}/.test(String(p?.dir ?? ''))) throw new Error('Pick a folder on the station computer itself'); return a.sdrCfg(p) }
+    // friends change the rest, but not what this computer loads or which address it calls
+    const sdrFor = (c: SdrCfg): SdrCfg => (this.host?.pal ? { ...c, dir: '', host: '', port: 0 } : c)
+    const palCfg = async (p?: Partial<SdrCfg>) => {
+      if (!this.host?.pal || !p) return sdrFor(await farCfg(p))
+      return sdrFor(await a.sdrCfg(Object.fromEntries(Object.entries(p).filter(([k]) => k in this.set.sdr && !['dir', 'host', 'port'].includes(k)))))
+    }
     this.host = new Host(h.port, this.set.host.key, h.pals, {
-      version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q), sdrCfg: farCfg, sdrLook: a.sdrLook, sdrFind: a.sdrFind, sdrHook: a.sdrHook, sdrLine: a.sdrLine },
+      version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q) },
       // whoever was just pushed off wants back in, no need to say so
       knock: p => { if (Date.now() - Math.max(this.knocked, (this.seenPals[p.id] ?? 0) + 240000) < 300000) return; this.knocked = Date.now(); this.host?.note(`${p.name} would like to use the radio. Disconnect from the station to let them on.`) },
       send: () => this.set.host.send, limit: () => Math.min(600, Math.max(5, this.set.talk.limit)),
@@ -519,7 +525,7 @@ export class Hub {
         if ('guest' in x) this.palTidy()
       },
       calls: {
-        freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, sdrWatch: a.sdrWatch, hush: a.hush, power: a.power, watch: a.watch,
+        freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, sdrWatch: a.sdrWatch, sdrCfg: palCfg, sdrLook: a.sdrLook, sdrFind: a.sdrFind, sdrHook: a.sdrHook, sdrLine: async (hz: number) => sdrFor(await a.sdrLine(hz)), hush: a.hush, power: a.power, watch: a.watch,
         ctl: (nr: number, id: string, v: number) => { sends(nr, id); return a.ctl(nr, id, v) }, ctlDo: (nr: number, id: string) => { sends(nr, id); return a.ctlDo(nr, id) },
         seek: a.seek, seekStop: a.seekStop, memRead: a.memRead, memWrite: a.memWrite, memRecall: a.memRecall, menuRead: a.menuRead, menuWrite: a.menuWrite, rotorAct: a.rotorAct, speed: a.speed, tuneCw: a.tuneCw,
         cw: (nr: number, t: string, wpm: number) => { if (wpm >= 5 && wpm <= 60) a.speed(nr, wpm); return this.cw(nr, String(t).slice(0, 400)) },

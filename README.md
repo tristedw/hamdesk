@@ -283,8 +283,9 @@ shortcut to `HamDesk.exe` in the folder that `shell:startup` opens.
    the code and press **Connect to the station**. There is no relay to fill in.
 
 A new friend can listen and tune. Pick **Transmit too** only for people who are licensed for
-it, it is your station and you answer for it. They get the whole radio, menus and memories
-too, and what they change stays that way. Only VOX goes off when they leave.
+it, it is your station and you answer for it. They get the whole radio, menus, memories and
+the SDR's settings too, and what they change stays that way. The SDR's address and library
+folder, your codes, the relay and who can use it stay with you. Only VOX goes off when they leave.
 **Off** cuts one person off at once, the others keep their codes.
 
 One person can be on at a time. Friends can't push you off, and when one of them is on you

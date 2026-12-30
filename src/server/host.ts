@@ -34,7 +34,7 @@ export interface HostTo {
 /** Events worth passing on, spots and logs stay home. */
 export const PASS = new Set(['radio', 'panel', 'meter', 'seek', 'rotor', 'rotorLog', 'scope', 'tx', 'sdr', 'sdrState'])
 /** These outlast a visit, so listening is not enough for them. */
-const DEEP = new Set(['power', 'menuWrite', 'memWrite'])
+const DEEP = new Set(['power', 'menuWrite', 'memWrite', 'sdrCfg', 'sdrLook', 'sdrFind', 'sdrHook', 'sdrLine'])
 /** These put out power, so they need leave to send. */
 const SENDS = new Set(['cw', 'tuneCw', 'paddle'])
 
