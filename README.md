@@ -142,6 +142,15 @@ it again when the Spectrum panel is closed.
 Click a signal to tune there. The span can be the whole band or as narrow as 10 kHz. The rest is
 in Settings, Radio, SDR: which one, antenna input, a converter.
 
+Weak signals should show without touching anything. If they don't, move **Brightness** to
+the right first. **Adjust** opens the rest: **Sharpness** (finer brings out weak CW),
+**Averaging**, **Speed**, **Range**, **Colors**, **Hold peaks** and **Level the noise**.
+**Back to auto** undoes it all. Ctrl and the mouse wheel change the span.
+
+The gain steps and filters of your SDR are in Settings, Radio, SDR under **Gain and
+filters**. It lists what your SDR has while it runs, and what the gain is now. If the
+panel says the signal is too strong, raise **Front end step**.
+
 An SDR can also hang on an IF tap or IF output of the radio. It then stays on one frequency and the radio
 does the tuning. Press **Find out how it is connected**, best on a busy band: HamDesk
 moves the dial by 3 kHz and back and sees which IF it is. Or pick it yourself under

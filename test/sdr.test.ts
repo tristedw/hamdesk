@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { BINS, Lines, centerFor, fftFor, noneWhy, sdrCfg, sdrPrograms, sdrWhy, usbSdrs, windowFor, type SdrCfg, type SdrKind, type SdrLine, type SdrState } from '../src/core/sdr.ts'
+import { BINS, Lines, centerFor, halves, plan, noneWhy, sdrCfg, sdrPrograms, sdrWhy, usbSdrs, windowFor, type SdrCfg, type SdrKind, type SdrLine, type SdrState } from '../src/core/sdr.ts'
 import { ifOf } from '../src/core/iftap.ts'
 import { SdrDesk } from '../src/server/sdr/desk.ts'
 import { Blocks, reader } from '../src/server/sdr/usb.ts'
@@ -27,7 +27,7 @@ const shows = (l: SdrLine, hz: number, off = 600) => { const d = [...Buffer.from
 describe('waterfall lines', () => {
   it('puts a signal where it belongs', () => {
     for (const [span, hz] of [[200000, 31000], [200000, -77000], [1000000, 420000], [10000, 2500]]) {
-      const len = fftFor(2e6, span), l = new Lines().push(tone(hz, 2e6, len * 2), 2e6, len, -span / 2, span / 2)!
+      const len = plan(2e6, span, 10).len, l = new Lines().push(tone(hz, 2e6, len * 2), 2e6, len, -span / 2, span / 2)!
       expect(l.length).toBe(BINS); expect(Math.abs(-span / 2 + ((peak(l) + 0.5) / BINS) * span - hz)).toBeLessThan((span / BINS) * 1.6)
     }
   })
@@ -38,6 +38,20 @@ describe('waterfall lines', () => {
     expect(Math.abs(m(a) - m(b))).toBeLessThan(6); expect(m(a)).toBeGreaterThan(20)
   })
   it('leaves what the SDR does not reach empty', () => { const l = new Lines().push(tone(1000, 2e5, 16384), 2e5, 8192, -2e5, 2e5)!; expect(Math.max(...l.slice(0, 190))).toBe(0); expect(l[400]).toBeGreaterThan(0) })
+  it('uses enough of the signal, but not more than the computer can take', () => {
+    for (const r of [15625, 125e3, 5e5, 2e6, 1e7]) for (const f of [1, 6, 10, 20]) for (const b of [0, 8, 250]) { const p = plan(r, r * 0.7, f, b); expect(p.len * p.n * (b === 8 ? Math.min(f, r / p.len) : f)).toBeLessThan(1.1e6); expect(p.len * p.n).toBeLessThanOrEqual(262144) }
+    expect(plan(5e5, 364000, 6)).toEqual({ len: 16384, n: 4 }); expect(halves(2e6, 364000)).toBe(2); expect(halves(2e6, 10000)).toBe(7); expect(halves(2e6, 1.5e6)).toBe(0)
+  })
+  it('levels a slope in the noise but leaves a voice alone', () => {
+    const n = 16384, f = new Float32Array(n * 4); let a = 0, b = 0
+    for (let k = 0; k < n * 2; k++) { a = a * 0.6 + (Math.random() - 0.5) * 0.1; b = b * 0.6 + (Math.random() - 0.5) * 0.1; f[2 * k] = a; f[2 * k + 1] = b }
+    const m = (l: Uint8Array, x: number) => [...l.slice(x, x + 100)].sort((p, q) => p - q)[50], raw = new Lines().push(f, 5e5, 1024, -2e5, 2e5)!, flat = new Lines().push(f, 5e5, 1024, -2e5, 2e5, { flat: true })!
+    expect(m(raw, 350) - m(raw, 0)).toBeGreaterThan(12); expect(Math.abs(m(flat, 350) - m(flat, 0))).toBeLessThan(5)
+  })
+  it('averages lines, and starts over when the view moves', () => {
+    const w = new Lines(), noise = () => Float32Array.from({ length: 8192 }, () => Math.random() - 0.5), dev = (l: Uint8Array) => { const m = l.reduce((s, v) => s + v, 0) / l.length; return Math.sqrt(l.reduce((s, v) => s + (v - m) ** 2, 0) / l.length) }
+    const a = dev(w.push(noise(), 2e5, 4096, -8e4, 8e4, { avg: 0.85 })!); let l = new Uint8Array(0); for (let k = 0; k < 20; k++) l = w.push(noise(), 2e5, 4096, -8e4, 8e4, { avg: 0.85 }) as never; expect(dev(l)).toBeLessThan(a * 0.6); expect(dev(w.push(noise(), 2e5, 4096, -7e4, 9e4, { avg: 0.85 })!)).toBeGreaterThan(a * 0.7)
+  })
   it('says no to too little', () => expect(new Lines().push(new Float32Array(100), 2e6, 1024, -1, 1)).toBeNull())
 })
 
@@ -165,6 +179,22 @@ describe.skipIf(!cc || process.platform === 'win32' || !reader())('SDRs on USB',
   })
   it('notices when it is pulled out', async () => { const x = go('sdrplay', {}, 'die', { idle: 60000, retry: 5000 }); x.view(); await wait(() => x.d.s.s === 'no', 14000); expect(x.d.s.why).toContain('stopped sending') })
   it('looks again while it runs', async () => { const x = go('rtlsdr'); await x.on(); const r = await x.d.find(); expect(r.found[0].kind).toBe('rtlsdr'); const n = x.lines.length; await wait(() => x.lines.length > n + 2) })
+  for (const [k, span] of [['sdrplay', 0], ['sdrplay', 100000], ['airspyhf', 0]] as [SdrKind, number][]) it(`shows weak CW from ${k}, ${span || 'whole band'}`, async () => {
+    const x = go(k, {}, 'weak'); if (span) x.dial = 14.08e6; x.d.watch({ nr: 1, span, gain: -1, fps: 6, avg: 0.4, flat: true }); await wait(() => x.lines.length > 8)
+    const noise = [...Buffer.from(x.last().d, 'base64')].sort((a, b) => a - b); for (const f of span ? [14.061e6] : [14.061e6, 14.2471e6]) { expect(shows(x.last(), f, 700) || at(x.last(), f) > noise[Math.floor(noise.length * 0.99)]).toBe(true); expect(at(x.last(), f)).toBeGreaterThan(noise[400] + (k === 'sdrplay' ? 14 : 8)) }
+  })
+  it('cuts out narrow views right, also upside down', async () => {
+    const x = go('sdrplay'); for (const [d, s] of [[14.1e6, 10000], [14.2e6, 50000], [14.024e6, 25000]]) { x.dial = d; const n = x.lines.length; x.view(s); await wait(() => x.lines.length > n + 3 && x.last().hi - x.last().lo === s); expect(shows(x.last(), d === 14.024e6 ? 14.025e6 : d, s / 100)).toBe(true) }
+    x.c = { ...x.c, tap: 'if', ifHz: 14.1e6, flip: true }; x.dial = 7.05e6; x.d.restart(); x.view(400000); const n = x.lines.length; await wait(() => x.lines.length > n + 3 && x.last().hi < 8e6); expect(shows(x.last(), 7.125e6, 700)).toBe(true); expect(shows(x.last(), 6.95e6, 700)).toBe(true)
+    // the dial moves a lot, the part has to come along
+    x.dial = 7.15e6; await wait(() => shows(x.last(), 7.225e6, 700)); expect(shows(x.last(), 7.05e6, 700)).toBe(true)
+  })
+  it('turns the knobs of the SDR while it runs', async () => {
+    const x = go('sdrplay', { knobs: { 'sdrplay.lna': 4 } }); await x.on(); await wait(() => did().includes('lna 4')); expect(x.d.s.knobs!.map(k => k.id)).toEqual(['lna', 'red', 'agc', 'set', 'notch', 'dab']); await wait(() => x.d.s.now)
+    const set = (k: Record<string, number>) => { const w = x.c; x.c = { ...w, knobs: { ...w.knobs, ...k } }; x.d.changed(w, x.c) }, inits = did().split('init').length
+    set({ 'sdrplay.red': 25 }); await wait(() => /red 25/.test(did())); expect(did().trim().endsWith('agc 0')).toBe(true); set({ 'sdrplay.notch': 1 }); await wait(() => did().includes('notch 1')); set({ 'sdrplay.lna': -1, 'sdrplay.red': -1 }); await wait(() => /lna 2\nred 40\nagc 2\n$/.test(did()))
+    expect(did().split('init').length).toBe(inits); const n = x.lines.length; await wait(() => x.lines.length > n + 2)
+  })
   it('takes the SDR at its word on gain and overload', async () => {
     const x = go('sdrplay', {}, 'loud'); await x.on(); await wait(() => x.d.s.over); expect(did()).toContain('ack')
     x.view(200000, 100); await wait(() => did().includes('lna 0')); x.view(200000, 0); await wait(() => did().includes('lna 7')); const n = x.lines.length; await wait(() => x.lines.length > n + 3)

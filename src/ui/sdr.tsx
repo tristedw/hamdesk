@@ -14,19 +14,56 @@ on('sdrState', s => useSdrState.setState(s, true))
 const lost = (e: unknown) => useSdrState.setState({ s: 'no', why: (e as Error).message, found: [] }, true)
 
 /** Keeps the software radio going while the panel is open. */
-export function useSdr(up: boolean, nr: number, span: number, gain: number) {
+export interface Fine { /** Hz */ bin: number; avg: number; flat: boolean; /** lines a second, 0 is automatic */ fps: number }
+export function useSdr(up: boolean, nr: number, span: number, gain: number, { bin, avg, flat, fps }: Fine) {
   const far = useS(s => s.set.far.on), there = useS(s => s.far.s)
   useEffect(() => {
     if (!up) return
     // over the link a line has to ride along with the sound, so ask for fewer
-    const f = () => { if (!document.hidden) rpc.sdrWatch({ nr, span, gain, fps: far ? 6 : 10 }).then(s => useSdrState.setState(s, true)).catch(lost) }
+    const f = () => { if (!document.hidden) rpc.sdrWatch({ nr, span, gain, fps: fps || (far ? 6 : 10), bin, avg, flat }).then(s => useSdrState.setState(s, true)).catch(lost) }
     f()
     const t = setInterval(f, 4000)
     return () => clearInterval(t)
-  }, [up, nr, span, gain, far, there])
+  }, [up, nr, span, gain, far, there, bin, avg, flat, fps])
 }
 export const SPANS: [number, string][] = [[0, 'Whole band'], [10000, '10 kHz'], [25000, '25 kHz'], [50000, '50 kHz'], [100000, '100 kHz'], [200000, '200 kHz'], [500000, '500 kHz'], [1e6, '1 MHz'], [2e6, '2 MHz'], [5e6, '5 MHz']]
 export const GAINS: [number, string][] = [[-1, 'Auto gain'], [10, 'Lowest gain'], [30, 'Low gain'], [50, 'Medium gain'], [70, 'High gain'], [100, 'Full gain']]
+
+export const BIN: [number, string][] = [[0, 'Auto'], [250, '250 Hz'], [100, '100 Hz'], [50, '50 Hz'], [20, '20 Hz'], [8, '8 Hz']]
+export const AVG: [number, string][] = [[0, 'None'], [0.4, 'Light'], [0.7, 'Medium'], [0.85, 'Heavy']]
+export const FPS: [number, string][] = [[0, 'Auto'], [2, '2 a second'], [4, '4 a second'], [6, '6 a second'], [10, '10 a second'], [15, '15 a second']]
+const COLORS: Record<string, [string, number[][]]> = {
+  sea: ['Sea', [[14, 30, 40], [26, 74, 92], [52, 138, 128], [168, 186, 92], [240, 226, 150], [255, 250, 226]]],
+  classic: ['Classic blue', [[0, 0, 32], [0, 24, 120], [0, 120, 200], [60, 210, 170], [250, 230, 60], [240, 60, 30]]],
+  fire: ['Fire', [[8, 4, 12], [70, 14, 60], [160, 36, 50], [224, 96, 26], [250, 190, 50], [255, 250, 210]]],
+  green: ['Green screen', [[4, 16, 8], [10, 58, 26], [22, 120, 48], [60, 190, 80], [160, 240, 150], [240, 255, 236]]],
+  gray: ['Gray', [[10, 10, 10], [60, 60, 60], [112, 112, 112], [164, 164, 164], [212, 212, 212], [255, 255, 255]]],
+  red: ['Night red', [[10, 0, 0], [60, 4, 2], [116, 10, 4], [172, 22, 8], [224, 48, 20], [255, 120, 80]]],
+}
+export const PAINTS = Object.entries(COLORS).map(([k, v]) => [k, v[0]] as [string, string])
+const made = new Map<string, string[]>()
+/** 64 steps from noise to loud. */
+export function paint(k: string): string[] {
+  const c = (COLORS[k] ?? COLORS.sea)[1]; let o = made.get(k)
+  if (!o) { o = Array.from({ length: 64 }, (_, i) => { const p = (i / 63) * (c.length - 1), a = Math.min(c.length - 2, Math.floor(p)); return `rgb(${c[a].map((v, n) => Math.round(v + (c[a + 1][n] - v) * (p - a))).join()})` }); made.set(k, o) }
+  return o
+}
+const KNOBS: Record<string, { l: string; hint?: string; o?: string[]; chk?: boolean; unit?: string; auto?: boolean }> = {
+  lna: { l: 'Front end step', hint: '0 is the most gain. Go up when it says Too strong', auto: true }, red: { l: 'IF turned down', unit: ' dB', hint: '20 is the most gain', auto: true },
+  agc: { l: 'Automatic IF gain', o: ['Off', 'Slow', 'Medium', 'Fast'], auto: true }, set: { l: 'It aims for', unit: ' dBFS', hint: 'Usually -30', auto: true },
+  notch: { l: 'Broadcast filter, for strong AM and FM stations', chk: true }, dab: { l: 'DAB filter', chk: true },
+  att: { l: 'Attenuator step', hint: '0 is the most gain, each step is 6 dB', auto: true }, pre: { l: 'Preamp', chk: true }, hlna: { l: 'First amplifier step', auto: true }, vga: { l: 'Last amplifier step', auto: true }, amp: { l: 'Extra amplifier in front', chk: true },
+}
+/** What this SDR lets one set. The list comes from the SDR itself. */
+function Knobs({ c, set }: { c: SdrCfg; set: (p: Partial<SdrCfg>) => void }) {
+  const st = useSdrState(), l = (st.knobs ?? []).filter(k => KNOBS[k.id])
+  if (!st.kind || !l.length) return <p className="dim">The gain steps and filters of your SDR show here once it runs. Open the Spectrum panel with SDR as the source.</p>
+  const at = (id: string) => c.knobs?.[`${st.kind}.${id}`] ?? -1, put = (id: string, v: number) => set({ knobs: { ...c.knobs, [`${st.kind}.${id}`]: v } }), num = l.filter(k => !KNOBS[k.id].chk)
+  return <>
+    <div className="form">{num.map(k => { const d = KNOBS[k.id], step = k.id === 'set' ? 6 : 1; return <Fld key={k.id} l={d.l} hint={d.hint}><select value={at(k.id)} onChange={e => put(k.id, +e.target.value)}><option value={-1}>Automatic</option>{Array.from({ length: Math.floor((k.hi - k.lo) / step) + 1 }, (_, i) => k.lo + i * step).map(v => <option key={v} value={v}>{d.o?.[v] ?? `${v}${d.unit ?? ''}`}</option>)}{at(k.id) !== -1 && (at(k.id) - k.lo) % step !== 0 && <option value={at(k.id)}>{at(k.id)}{d.unit}</option>}</select></Fld> })}</div>
+    <div className="row wrap">{l.filter(k => KNOBS[k.id].chk).map(k => <Chk key={k.id} l={KNOBS[k.id].l} v={at(k.id) > 0} set={v => put(k.id, v ? 1 : 0)} />)}</div>
+    <div className="row wrap">{st.now && <span className="dim grow">Now: {st.now}</span>}<button className="b sm" onClick={() => set({ knobs: Object.fromEntries(Object.keys(c.knobs ?? {}).map(k => [k, -1])) })}>All automatic</button></div></>
+}
 
 /** Lets HamDesk find out how the SDR hangs on the radio. */
 export const hook = () => rpc.sdrHook().then(r => { toast(r.say, r.ok ? undefined : 'warn'); return r.say }).catch(e => { toast((e as Error).message, 'error'); return (e as Error).message })
@@ -67,7 +104,8 @@ export function SdrSet() {
     {c.tap === 'if' && <><Chk l="Turn the picture around, when signals move the wrong way" v={c.flip} set={v => set({ flip: v })} />
       <div className="form">{OFFS.map(([k, l]) => <Fld key={k} l={`Shift in ${l}, Hz`}><Num v={c.off[k]} set={v => set({ off: { ...c.off, [k]: Math.max(-50000, Math.min(50000, Math.round(v))) } })} /></Fld>)}</div>
       <p className="dim">To set the shift, tune in a station, right click its signal in the Spectrum panel and pick "I hear this one".</p></>}
-    <div className="row wrap"><button className="b" disabled={busy || st.hook} onClick={() => { setBusy(true); setSay2('Looking. The dial moves by 3 kHz and back, this can take half a minute'); hook().then(setSay2).then(() => rpc.sdrCfg().then(setC)).catch(() => {}).finally(() => setBusy(false)) }}>Find out how it is connected</button><span className="dim grow" aria-live="polite">{say2}</span></div>
-    <div className="row wrap"><button className="b" disabled={busy} onClick={look}>{busy ? 'Looking' : 'Look for an SDR'}</button><span className="dim grow" aria-live="polite">{busy ? '' : say}</span></div>
+    <div className="row wrap"><button className="b" disabled={busy} onClick={() => { setSay2(''); look() }}>{busy ? 'Looking' : 'Look for an SDR'}</button><button className="b" disabled={busy || st.hook} onClick={() => { setBusy(true); setSay2('Looking. The dial moves by 3 kHz and back, this can take half a minute'); hook().then(setSay2).then(() => rpc.sdrCfg().then(setC)).catch(() => {}).finally(() => setBusy(false)) }}>Find out how it is connected</button><span className="dim grow" aria-live="polite">{say2 || (busy ? '' : say)}</span></div>
+    <h3>Gain and filters</h3>
+    <Knobs c={c} set={set} />
     <p className="dim">An SDR on the same antenna as a transmitter needs a switch or splitter made for that, or your own power breaks it. HamDesk can not protect it.</p></>
 }

@@ -9,6 +9,9 @@
    F hz           tune                     Q  hz, rate (doubles), then I and Q as floats
    G pct          gain, -1 is automatic    I  text: name, rate, usable width, lowest, highest, antennas
    B len ms       burst length and pause   O  text: too much signal, 1 or 0
+   Z hz n         only a part: its middle,  S  text: knobs it has, id lowest highest each
+                  and halve the rate n times  N  text: gain now, front end step, IF reduction, total dB
+   K id value     one knob, -1 is automatic
    X              quit                     E  text: problem, a code word first. The program ends after it
 
    build, see native/build.sh */
@@ -116,11 +119,59 @@ static volatile int fed;
 static double skip_till, freq, rate;
 #define SET(v, x) __atomic_store_n(&(v), x, __ATOMIC_RELEASE)
 #define GET(v) __atomic_load_n(&(v), __ATOMIC_ACQUIRE)
+#define CHUNK 2048
 #define FEED(n, re, im) do { \
-    SET(fed, 1); if (GET(state) != 1) break; \
-    int k_ = want - have, n_ = (int)(n) < k_ ? (int)(n) : k_; float *o_ = buf + have * 2; \
-    for (int i = 0; i < n_; i++) { *o_++ = (re); *o_++ = (im); } \
-    have += n_; if (have >= want) { int one_ = 1; __atomic_compare_exchange_n(&state, &one_, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); } } while (0)
+    static float t_[CHUNK * 2]; int i = 0, e_, all_ = (int)(n); SET(fed, 1); \
+    while (i < all_ && GET(state) == 1) { float *o_ = t_; e_ = i + CHUNK < all_ ? i + CHUNK : all_; int m_ = e_ - i; for (; i < e_; i++) { *o_++ = (re); *o_++ = (im); } put(t_, m_); } } while (0)
+
+/* A part of the band at a lower rate, so all of the signal gets used and the transform stays short. */
+#define TAPS 43
+#define STAGES 12
+static float hb[11];
+static struct { float b[(TAPS + CHUNK) * 2]; int n; } st[STAGES];
+static struct { double off; int n; } zoom, znext;
+static volatile int znew;
+static double zc = 1, zs, wc = 1, ws, dcr, dci; static int dcn;
+static void hbmake(void) {
+  double s = 0, b0 = 0, t; int i, k;
+  for (t = 1, b0 = 1, k = 1; k < 30; k++) { t *= (7.86 / 2 / k) * (7.86 / 2 / k); b0 += t; }
+  for (i = 0; i < 11; i++) { double x = 2 * i + 1, r = x / 22, a = 7.86 * sqrt(1 - r * r), w = 1; for (t = 1, k = 1; k < 30; k++) { t *= (a / 2 / k) * (a / 2 / k); w += t; } hb[i] = (float)((i & 1 ? -1 : 1) / (M_PI * x) * w / b0); s += hb[i]; }
+  for (i = 0; i < 11; i++) hb[i] *= (float)(0.25 / s);
+}
+/* half the rate, in place */
+static int half(int s, float *x, int n) {
+  float *b = st[s].b; int p = 0, o = 0, k;
+  memcpy(b + st[s].n * 2, x, (size_t)n * 8); st[s].n += n;
+  for (; p + TAPS <= st[s].n; p += 2) {
+    const float *c = b + (p + 21) * 2; float r = c[0] * 0.5f, i = c[1] * 0.5f;
+    for (k = 0; k < 11; k++) { int d = 4 * k + 2; r += hb[k] * (c[-d] + c[d]); i += hb[k] * (c[-d + 1] + c[d + 1]); }
+    x[o * 2] = r; x[o * 2 + 1] = i; o++;
+  }
+  st[s].n -= p; memmove(b, b + p * 2, (size_t)st[s].n * 8);
+  return o;
+}
+static void put(float *x, int n) {
+  int i, k;
+  if (GET(znew)) {
+    double w;
+    zoom = znext; w = -2 * M_PI * zoom.off / rate; wc = cos(w); ws = sin(w); zc = 1; zs = 0; dcn = 0; dcr = dci = 0;
+    for (i = 0; i < STAGES; i++) st[i].n = 0;
+    SET(znew, 0);
+  }
+  if (zoom.n) {
+    double r = 0, q = 0, g;
+    /* the false signal in the middle would end up somewhere in the picture */
+    for (i = 0; i < n; i++) { r += x[i * 2]; q += x[i * 2 + 1]; }
+    if (dcn < 60) dcn++;
+    dcr += (r / n - dcr) / dcn; dci += (q / n - dci) / dcn;
+    for (i = 0; i < n; i++) { double a = x[i * 2] - dcr, b = x[i * 2 + 1] - dci, c = zc * wc - zs * ws; x[i * 2] = (float)(a * zc - b * zs); x[i * 2 + 1] = (float)(a * zs + b * zc); zs = zc * ws + zs * wc; zc = c; }
+    g = 1.5 - 0.5 * (zc * zc + zs * zs); zc *= g; zs *= g;
+    for (k = 0; k < zoom.n; k++) n = half(k, x, n);
+  }
+  if (n > want - have) n = want - have;
+  if (n > 0) { memcpy(buf + have * 2, x, (size_t)n * 8); have += n; }
+  if (have >= want) { int one = 1; __atomic_compare_exchange_n(&state, &one, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); }
+}
 
 static volatile int over, overnews, gone;
 static int once(void) { nap(2); return 0; }
@@ -134,7 +185,10 @@ typedef struct {
   int (*gain)(int pct);
   int (*step)(void);
   void (*close)(void);
+  void (*knob)(const char *id, int v);
 } Kind;
+/* id, lowest and highest of what can be set on its own */
+static char knobs[300];
 static char ants[300];
 static char named[128];
 static double usable, lowest, highest = 2e9;
@@ -158,6 +212,8 @@ static struct {
   int (*GetDeviceParams)(void *, SpP **), (*Init)(void *, SpCb *, void *), (*Uninit)(void *), (*Update)(void *, int, unsigned, unsigned); const char *(*GetErrorString)(int);
 } sp;
 static SpDev spd; static SpP *spp; static SpCh *spc; static int spup, splna, spauto; static double spover, spcalm;
+static int sppct = -1, spkl = -1, spkr = -1, spka = -1, spks = -30, spbase; static volatile int spg[3], spgnew;
+typedef struct { unsigned red, lna; double now; } SpG;
 static const char *spname(int hw) { switch (hw) { case 1: return "SDRplay RSP1"; case 255: return "SDRplay RSP1A"; case 6: return "SDRplay RSP1B"; case 2: return "SDRplay RSP2"; case 3: return "SDRplay RSPduo"; case 4: return "SDRplay RSPdx"; case 7: return "SDRplay RSPdx-R2"; } return "SDRplay RSP"; }
 static const char *spsay(int e) { return sp.GetErrorString ? sp.GetErrorString(e) : "error"; }
 static int spopen(void) {
@@ -190,17 +246,36 @@ static void splist(void) {
   sp.UnlockDeviceApi(); sp.Close();
 }
 static void spfeed(short *a, short *b, void *p, unsigned n, unsigned r, void *c) { (void)p; (void)r; (void)c; FEED(n, a[i] / 32768.f, b[i] / 32768.f); }
-static void spev(int k, int t, void *p, void *c) { (void)t; (void)c; if (k == 1) { SET(over, *(int *)p == 0); SET(overnews, 1); } if (k == 2) SET(gone, 1); }
+static void spev(int k, int t, void *p, void *c) { (void)t; (void)c; if (k == 0) { SpG *g = p; SET(spg[0], (int)g->red); SET(spg[1], (int)g->lna); SET(spg[2], (int)lround(g->now)); SET(spgnew, 1); } if (k == 1) { SET(over, *(int *)p == 0); SET(overnews, 1); } if (k == 2) SET(gone, 1); }
 static int spgain(int pct) {
-  int e = 0, was = spauto;
-  spauto = pct < 0;
-  if (!spauto) { splna = (int)lround((100 - pct) / 100.0 * 9); spc->t.gain.red = 20 + (int)lround((100 - pct) / 100.0 * 39); } else { if (!was) splna = 3; spc->t.gain.red = 40; }
-  spc->c.agc.on = spauto ? 2 : 0; spc->c.agc.set = -30;
+  static const int speed[] = { 0, 3, 2, 1 };
+  int e = 0, was = spauto, agc = spka >= 0 ? speed[spka & 3] : pct < 0 && spkr < 0 ? 2 : 0;
+  sppct = pct; spauto = pct < 0 && spkl < 0;
+  /* On an IF tap little comes in and all of the front end is needed, on an antenna a bit less will do. The first RSP loses 24 dB with the first step. */
+  spbase = freq > 30e6 || spd.hw == 1 ? 0 : 2;
+  if (spkl >= 0) splna = spkl; else if (!spauto) splna = (int)lround((100 - pct) / 100.0 * 9); else if (!was) splna = spbase;
+  spc->t.gain.red = spkr >= 0 ? spkr : pct < 0 ? 40 : 20 + (int)lround((100 - pct) / 100.0 * 39);
+  spc->c.agc.on = agc; spc->c.agc.set = spks;
   /* the number of steps depends on model and band, so go down until it takes one */
   for (; splna >= 0; splna--) { spc->t.gain.lna = (unsigned char)splna; if (!spup || !(e = sp.Update(spd.dev, spd.tuner, 0x8000, 0))) break; }
   if (splna < 0) splna = 0;
   if (spup) sp.Update(spd.dev, spd.tuner, 0x1000000, 0);
   return e;
+}
+static void spknob(const char *id, int v) {
+  int on = v > 0; unsigned r = 0, x = 0;
+  if (!strcmp(id, "lna")) spkl = v > 27 ? 27 : v; else if (!strcmp(id, "red")) spkr = v < 0 ? -1 : v < 20 ? 20 : v > 59 ? 59 : v; else if (!strcmp(id, "agc")) spka = v > 3 ? 3 : v; else if (!strcmp(id, "set")) spks = v == -1 ? -30 : v < -72 ? -72 : v > 0 ? 0 : v;
+  else if (!strcmp(id, "notch")) switch (spd.hw) {
+    case 255: case 6: if (spp->dev) spp->dev->r1a.notch = on; r = 0x20; break;
+    case 2: spc->r2.notch = on; r = 0x400; break;
+    case 3: if (spd.tuner == 1 && spc->duo.am) { spc->duo.amnotch = on; r = 0x20000000; } else { spc->duo.notch = on; r = 0x40000000; } break;
+    case 4: case 7: if (spp->dev) spp->dev->dx.notch = on; x = 8; break;
+  } else if (!strcmp(id, "dab")) switch (spd.hw) {
+    case 255: case 6: if (spp->dev) spp->dev->r1a.dab = on; r = 0x40; break;
+    case 3: spc->duo.dab = on; r = 0x80000000u; break;
+    case 4: case 7: if (spp->dev) spp->dev->dx.dab = on; x = 16; break;
+  }
+  if (r || x) { if (spup) sp.Update(spd.dev, spd.tuner, r, x); } else spgain(sppct);
 }
 static int spopen1(const char *id, const char *ant) {
   SpDev d[16]; unsigned n = 0, i; int e; static SpCb cb = { spfeed, spfeed, spev };
@@ -221,7 +296,8 @@ static int spopen1(const char *id, const char *ant) {
   if (spd.hw == 2) { strcpy(ants, "Antenna A,Antenna B,Hi-Z"); spc->r2.ant = strcmp(ant, "Antenna B") ? 5 : 6; spc->r2.am = !strcmp(ant, "Hi-Z"); }
   if (spd.hw == 3) { strcpy(ants, "Tuner 1,Tuner 1 Hi-Z,Tuner 2"); spc->duo.am = !strcmp(ant, "Tuner 1 Hi-Z"); }
   if (spd.hw == 4 || spd.hw == 7) { strcpy(ants, "Antenna A,Antenna B,Antenna C"); if (spp->dev) spp->dev->dx.ant = !strcmp(ant, "Antenna B") ? 1 : !strcmp(ant, "Antenna C") ? 2 : 0; }
-  spgain(-1); lowest = 1000; highest = 2e9; snprintf(named, sizeof named, "%s", spname(spd.hw));
+  spauto = 0; spgain(-1); lowest = 1000;
+  snprintf(knobs, sizeof knobs, "lna 0 %d,red 20 59,agc 0 3,set -72 0%s%s", spd.hw == 1 ? 3 : spd.hw == 2 ? 8 : spd.hw == 4 || spd.hw == 7 ? 27 : 9, spd.hw == 1 ? "" : ",notch 0 1", spd.hw == 1 || spd.hw == 2 ? "" : ",dab 0 1"); highest = 2e9; snprintf(named, sizeof named, "%s", spname(spd.hw));
   if ((e = sp.Init(spd.dev, &cb, 0))) { sp.ReleaseDevice(&spd); sp.Close(); return bad(e == 14 ? "noservice" : "open", "sdrplay %s", spsay(e)); }
   spup = 1; return 0;
 }
@@ -232,6 +308,8 @@ static int sptune(double hz) {
   return e;
 }
 static int spstep(void) {
+  static double told;
+  if (GET(spgnew) && now() - told > 1000) { SET(spgnew, 0); told = now(); text('N', "%d %d %d", splna, GET(spg[0]), GET(spg[2])); }
   if (GET(overnews)) {
     SET(overnews, 0); sp.Update(spd.dev, spd.tuner, 0x4000000, 0); text('O', "%d", GET(over)); spover = now();
     if (!GET(over)) spcalm = now();
@@ -239,7 +317,7 @@ static int spstep(void) {
   /* too much signal: less gain in front, one step at a time */
   if (spauto && GET(over) && now() - spover > 300 && splna < 27) { spover = now(); spc->t.gain.lna = (unsigned char)++splna; if (sp.Update(spd.dev, spd.tuner, 0x8000, 0)) spc->t.gain.lna = (unsigned char)--splna; }
   /* and back up when it has been quiet for long */
-  if (spauto && !GET(over) && splna > 3 && spcalm && now() - spcalm > 60000) { spcalm = now(); spc->t.gain.lna = (unsigned char)--splna; sp.Update(spd.dev, spd.tuner, 0x8000, 0); }
+  if (spauto && !GET(over) && splna > spbase && spcalm && now() - spcalm > 60000) { spcalm = now(); spc->t.gain.lna = (unsigned char)--splna; sp.Update(spd.dev, spd.tuner, 0x8000, 0); }
   return once();
 }
 static void spclose(void) { if (spup) sp.Uninit(spd.dev); sp.ReleaseDevice(&spd); sp.Close(); }
@@ -306,7 +384,7 @@ static void rtclose(void) { SET(rtstop, 1); rt.cancel_async(rtd); join(rtt); rt.
 /* ---- Airspy HF+ */
 typedef struct { void *dev, *ctx; float *s; int n; uint64_t lost; } AhT;
 static struct { int (*list_devices)(uint64_t *, int), (*open)(void **), (*open_sn)(void **, uint64_t), (*close)(void *), (*start)(void *, int (*)(AhT *), void *), (*stop)(void *), (*set_freq)(void *, uint32_t), (*get_samplerates)(void *, uint32_t *, uint32_t), (*set_samplerate)(void *, uint32_t), (*set_hf_agc)(void *, uint8_t), (*set_hf_att)(void *, uint8_t), (*is_streaming)(void *); } ah;
-static void *ahd;
+static void *ahd; static int (*ahlna)(void *, uint8_t); static int ahp = -1, ahka = -1, ahkt = -1;
 static int ahload(void) {
 #ifdef _WIN32
   static const char *const names[] = { "airspyhf.dll", "libairspyhf.dll", 0 };
@@ -318,12 +396,14 @@ static int ahload(void) {
 #define S(n) if (!(ah.n = sym(l, "airspyhf_" #n))) return bad("oldlib", "airspyhf")
   S(list_devices); S(open); S(open_sn); S(close); S(start); S(stop); S(set_freq); S(get_samplerates); S(set_samplerate); S(set_hf_agc); S(set_hf_att); S(is_streaming);
 #undef S
+  ahlna = (int (*)(void *, uint8_t))sym(l, "airspyhf_set_hf_lna");
   return 0;
 }
 static void ahlist(void) { uint64_t s[16]; int n, i; char id[32]; if (ahload()) return; n = ah.list_devices(s, 16); for (i = 0; i < n && i < 16; i++) { snprintf(id, sizeof id, "%016llx", (unsigned long long)s[i]); found("airspyhf", id, "Airspy HF+"); } }
 static int ahfeed(AhT *t) { FEED(t->n, t->s[i * 2], t->s[i * 2 + 1]); return 0; }
 static int ahtune(double hz) { return ah.set_freq(ahd, (uint32_t)hz); }
-static int ahgain(int pct) { if (pct < 0) return ah.set_hf_agc(ahd, 1); ah.set_hf_agc(ahd, 0); return ah.set_hf_att(ahd, (uint8_t)lround((100 - pct) / 100.0 * 8)); }
+static int ahgain(int pct) { ahp = pct; if (ahkt >= 0) { ah.set_hf_agc(ahd, 0); return ah.set_hf_att(ahd, (uint8_t)ahkt); } if (ahka >= 0) return ah.set_hf_agc(ahd, (uint8_t)ahka); if (pct < 0) return ah.set_hf_agc(ahd, 1); ah.set_hf_agc(ahd, 0); return ah.set_hf_att(ahd, (uint8_t)lround((100 - pct) / 100.0 * 8)); }
+static void ahknob(const char *id, int v) { if (!strcmp(id, "pre")) { if (ahlna) ahlna(ahd, v > 0); return; } if (!strcmp(id, "att")) ahkt = v > 8 ? 8 : v; ahgain(ahp); }
 static int ahopen(const char *id, const char *ant) {
   uint32_t n = 0, r[64], i, b = 0; int e; uint64_t all[16]; (void)ant;
   if (ahload()) return 1;
@@ -333,7 +413,7 @@ static int ahopen(const char *id, const char *ant) {
   /* the smallest that is wide enough, or the widest */
   for (i = 0; i < n; i++) if (!b || (r[i] >= rate ? (b < rate || r[i] < b) : (r[i] > b && b < rate))) b = r[i];
   if (b) { ah.set_samplerate(ahd, b); rate = b; }
-  usable = rate * 0.85; lowest = 500; highest = 260e6; strcpy(named, "Airspy HF+"); ahgain(-1);
+  usable = rate * 0.85; lowest = 500; highest = 260e6; strcpy(named, "Airspy HF+"); snprintf(knobs, sizeof knobs, "att 0 8%s", ahlna ? ",pre 0 1" : ""); ahgain(-1);
   if ((e = ah.start(ahd, ahfeed, 0))) { ah.close(ahd); return bad("open", "airspyhf error %d", e); }
   ahtune(freq); return 0;
 }
@@ -361,7 +441,9 @@ static int hkload(void) {
 static void hklist(void) { HkL *l; int i; if (hkload() || !(l = hk.device_list())) return; for (i = 0; i < l->n; i++) found("hackrf", l->serial[i] ? l->serial[i] : "-", "HackRF"); hk.device_list_free(l); }
 static int hkfeed(HkT *t) { int8_t *s = (int8_t *)t->b; FEED(t->n / 2, s[i * 2] / 128.f, s[i * 2 + 1] / 128.f); return 0; }
 static int hktune(double hz) { return hk.set_freq(hkd, (uint64_t)hz); }
-static int hkgain(int pct) { if (pct < 0) pct = 45; hk.set_lna_gain(hkd, (uint32_t)lround(pct / 100.0 * 5) * 8); return hk.set_vga_gain(hkd, (uint32_t)lround(pct / 100.0 * 31) * 2); }
+static int hkp = -1, hkl = -1, hkv = -1;
+static int hkgain(int pct) { hkp = pct; if (pct < 0) pct = 45; hk.set_lna_gain(hkd, (uint32_t)(hkl >= 0 ? hkl : lround(pct / 100.0 * 5)) * 8); return hk.set_vga_gain(hkd, (uint32_t)(hkv >= 0 ? hkv : lround(pct / 100.0 * 31)) * 2); }
+static void hkknob(const char *id, int v) { if (!strcmp(id, "amp")) { hk.set_amp_enable(hkd, v > 0); return; } if (!strcmp(id, "hlna")) hkl = v > 5 ? 5 : v; if (!strcmp(id, "vga")) hkv = v > 31 ? 31 : v; hkgain(hkp); }
 static int hkopen(const char *id, const char *ant) {
   HkL *l; int n, e; (void)ant;
   if (hkload()) return 1;
@@ -369,7 +451,7 @@ static int hkopen(const char *id, const char *ant) {
   if (!n) return bad("none", "hackrf");
   if ((e = hk.open_by_serial(strcmp(id, "-") ? id : 0, &hkd))) return bad("busy", "hackrf error %d", e);
   rate = rate < 4e6 ? 4e6 : rate > 10e6 ? 10e6 : rate;
-  usable = rate * 0.75; lowest = 1e6; highest = 6e9; strcpy(named, "HackRF");
+  usable = rate * 0.75; lowest = 1e6; highest = 6e9; strcpy(named, "HackRF"); strcpy(knobs, "hlna 0 5,vga 0 31,amp 0 1");
   hk.set_sample_rate(hkd, rate); hk.set_baseband_filter_bandwidth(hkd, rate >= 9e6 ? 8000000 : rate >= 7e6 ? 6000000 : 3500000); hk.set_amp_enable(hkd, 0); hkgain(-1); hktune(freq);
   if ((e = hk.start_rx(hkd, hkfeed, 0))) { hk.close(hkd); return bad("open", "hackrf error %d", e); }
   return 0;
@@ -447,8 +529,8 @@ static int soopen(const char *id, const char *ant) {
 static void soclose(void) { SET(sostop, 1); join(sot); so.Device_deactivateStream(sod, sos, 0, 0); so.Device_closeStream(sod, sos); so.Device_unmake(sod); }
 
 static const Kind KINDS[] = {
-  { "sdrplay", splist, spopen1, sptune, spgain, spstep, spclose }, { "rtlsdr", rtlist, rtopen, rttune, rtgain, once, rtclose }, { "airspyhf", ahlist, ahopen, ahtune, ahgain, ahstep, ahclose },
-  { "hackrf", hklist, hkopen, hktune, hkgain, hkstep, hkclose }, { "soapy", solist, soopen, sotune, sogain, once, soclose },
+  { "sdrplay", splist, spopen1, sptune, spgain, spstep, spclose, spknob }, { "rtlsdr", rtlist, rtopen, rttune, rtgain, once, rtclose, 0 }, { "airspyhf", ahlist, ahopen, ahtune, ahgain, ahstep, ahclose, ahknob },
+  { "hackrf", hklist, hkopen, hktune, hkgain, hkstep, hkclose, hkknob }, { "soapy", solist, soopen, sotune, sogain, once, soclose, 0 },
 };
 #define N (int)(sizeof KINDS / sizeof *KINDS)
 
@@ -462,14 +544,16 @@ static int usb(void) {
 }
 
 /* ---- commands come in on their own thread, the main one carries them out */
-static mutex cmd; static double c_freq; static int c_gain, c_len, c_ms, c_new, c_quit;
+static mutex cmd; static double c_freq; static int c_gain, c_len, c_ms, c_new, c_quit; static double c_off; static int c_half; static struct { char id[12]; int v; } c_knob[16]; static int c_knobs;
 THREAD(input) {
-  char s[200]; double f; int a, b; (void)p_;
+  char s[200], id[12]; double f; int a, b, i; (void)p_;
   while (fgets(s, sizeof s, stdin)) {
     lock(&cmd);
     if (s[0] == 'F' && sscanf(s + 1, "%lf", &f) == 1) { c_freq = f; c_new |= 1; }
     else if (s[0] == 'G' && sscanf(s + 1, "%d", &a) == 1) { c_gain = a < -1 ? -1 : a > 100 ? 100 : a; c_new |= 2; }
     else if (s[0] == 'B' && sscanf(s + 1, "%d %d", &a, &b) == 2 && a >= 64 && a <= MAX && b >= 10) { c_len = a; c_ms = b; c_new |= 4; }
+    else if (s[0] == 'Z' && sscanf(s + 1, "%lf %d", &f, &a) == 2 && a >= 0 && a <= STAGES) { c_off = f; c_half = a; c_new |= 8; }
+    else if (s[0] == 'K' && sscanf(s + 1, "%11s %d", id, &a) == 2) { for (i = 0; i < c_knobs && strcmp(c_knob[i].id, id); i++) {} if (i < 16) { strcpy(c_knob[i].id, id); c_knob[i].v = a; if (i == c_knobs) c_knobs++; c_new |= 16; } }
     else if (s[0] == 'X') { unlock(&cmd); break; }
     unlock(&cmd);
   }
@@ -479,6 +563,7 @@ THREAD(input) {
 
 static int run(const Kind *k, const char *id, const char *ant) {
   thread t; double next = 0, heard; int n, g = -1, quit = 0;
+  hbmake();
   go(&t, input);
   /* the first tuning is there before the radio is opened */
   for (n = 0; n < 200 && !quit; n++) { lock(&cmd); if (c_new & 1) { freq = c_freq; c_new &= ~1; n = 1000; } quit = c_quit; unlock(&cmd); if (n < 200) nap(5); }
@@ -487,19 +572,24 @@ static int run(const Kind *k, const char *id, const char *ant) {
   if (k->open(id, ant)) return 1;
   clean(named); clean(ants);
   text('I', "%s\t%.0f\t%.0f\t%.0f\t%.0f\t%s", named, rate, usable, lowest, highest, ants);
+  if (*knobs) text('S', "%s", knobs);
   for (heard = now();;) {
-    double f = 0; n = 0;
+    double f = 0; int z = 0, kn = 0, i; struct { char id[12]; int v; } kk[16]; n = 0;
     lock(&cmd);
     if (c_quit) quit = 1;
     if (c_new & 1) f = c_freq;
     if (c_new & 2) { g = c_gain; n = 1; }
     if ((c_new & 4) && GET(state) != 1) { want = c_len; pause_ms = c_ms; c_new &= ~4; }
+    if (c_new & 8) { SET(state, 0); z = 1; }
+    if (c_new & 16) { kn = c_knobs; memcpy(kk, c_knob, sizeof kk); c_knobs = 0; }
     c_new &= 4; unlock(&cmd);
     if (quit) break;
     if (f > 0 && f != freq) { SET(state, 0); nap(2); if (!k->tune(f)) freq = f; else text('O', "tune"); skip_till = now() + 40; }
+    if (z) { nap(2); lock(&cmd); znext.off = c_off; znext.n = c_half; unlock(&cmd); SET(znew, 1); skip_till = now() + 20; }
+    for (i = 0; i < kn; i++) if (k->knob) { k->knob(kk[i].id, kk[i].v); skip_till = now() + 40; }
     if (n) { k->gain(g); skip_till = now() + 40; }
-    if (GET(state) == 2) { double h[2] = { freq, rate }; block('Q', h, 16, buf, (uint32_t)have * 8); SET(state, 0); }
-    if (GET(state) == 0 && now() >= next && now() >= skip_till) { have = 0; next = now() + pause_ms; SET(state, 1); }
+    if (GET(state) == 2) { double h[2] = { freq + (zoom.n ? zoom.off : 0), rate / (1 << zoom.n) }; block('Q', h, 16, buf, (uint32_t)have * 8); SET(state, 0); }
+    if (GET(state) == 0 && now() >= next && now() >= skip_till) { have = 0; { int s; for (s = 0; s < STAGES; s++) st[s].n = 0; } next = now() + pause_ms; SET(state, 1); }
     if (GET(fed)) { SET(fed, 0); heard = now(); }
     if (GET(gone) || now() - heard > 4000) { bad("lost", "%s", k->kind); break; }
     k->step();

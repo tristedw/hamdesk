@@ -1,4 +1,4 @@
-import { NET_PORT, NOSDR, USB_KINDS, Lines, centerFor, fftFor, noneWhy, sdrPrograms, sdrWhy, usbSdrs, windowFor, windowIf, type Look, type SdrCfg, type SdrFound, type SdrKind, type SdrLine, type SdrState, type SdrView } from '../../core/sdr.ts'
+import { NET_PORT, NOSDR, USB_KINDS, Lines, centerFor, halves, plan, PART, noneWhy, sdrPrograms, sdrWhy, usbSdrs, windowFor, windowIf, type Look, type SdrCfg, type SdrFound, type SdrKind, type SdrLine, type SdrState, type SdrView } from '../../core/sdr.ts'
 import { IFS, MOVES, bumps, ifOf, offKey, slide, verdict, type Slide } from '../../core/iftap.ts'
 import type { Info, Source } from './base.ts'
 import { RtlTcp, SdrConnect, Spy, knocks } from './net.ts'
@@ -46,16 +46,22 @@ export class SdrDesk {
   watch(v: SdrView): SdrState {
     const n = (x: unknown, a: number, b: number, d: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : d)
     const was = this.view
-    this.view = { nr: v?.nr === 2 ? 2 : 1, span: v?.span ? n(v.span, 5000, 1e7, 0) : 0, gain: n(v?.gain, -1, 100, -1), fps: n(v?.fps, 1, 20, 10) }
+    this.view = { nr: v?.nr === 2 ? 2 : 1, span: v?.span ? n(v.span, 5000, 1e7, 0) : 0, gain: n(v?.gain, -1, 100, -1), fps: n(v?.fps, 1, 20, 10), bin: v?.bin ? n(v.bin, 1, 2000, 0) : 0, avg: n(v?.avg, 0, 0.95, 0), flat: v?.flat === true }
     this.seen = Date.now()
     if (was.nr !== this.view.nr || was.span !== this.view.span) { this.win = undefined; this.aim() }
     if (was.gain !== this.view.gain) this.src?.gain(this.view.gain)
-    if (was.fps !== this.view.fps) this.rate(true)
+    if (was.fps !== this.view.fps || was.bin !== this.view.bin) this.rate(true)
     if (this.s.s === 'off') { this.fails = 0; void this.start() }
     return this.s
   }
   /** Settings changed, or someone plugged something in. */
   restart() { this.stop(); if (Date.now() - this.seen < this.o.idle) { this.fails = 0; void this.start() } }
+  /** Settings changed. Knobs turn while it runs, anything else starts over. */
+  changed(was: SdrCfg, now: SdrCfg) {
+    const o = { ...was, knobs: 0 }, n = { ...now, knobs: 0 }
+    if (JSON.stringify(o) !== JSON.stringify(n) || !this.src || !this.kind) { this.restart(); return }
+    for (const x of this.s.knobs ?? []) { const k = `${this.kind}.${x.id}`; if (was.knobs[k] !== now.knobs[k]) this.src.knob(x.id, now.knobs[k] ?? -1) }
+  }
   /** What is there right now. Lets go of the SDR for a moment, a busy one does not show up. */
   async find(): Promise<{ found: SdrFound[]; why: string }> {
     this.stop()
@@ -65,7 +71,7 @@ export class SdrDesk {
     if (me === this.turn) { this.tell({ found: r.found }); this.restart() }
     return { found: r.found, why: r.found.length ? '' : noneWhy(r.x) }
   }
-  private stop(s: SdrState = { ...NOSDR, found: this.s.found, antennas: this.s.antennas }) {
+  private stop(s: SdrState = { ...NOSDR, found: this.s.found, antennas: this.s.antennas, kind: this.s.kind, knobs: this.s.knobs }) {
     this.turn++; clearTimeout(this.again); this.again = undefined
     const x = this.src
     this.src = null; this.info = undefined; this.win = undefined; this.at = 0; this.lines.reset()
@@ -103,7 +109,9 @@ export class SdrDesk {
     this.kind = k; this.wide = this.want()
     this.hz = this.goal(Math.max(this.wide * 0.75, 1.5e6)) || 14.1e6
     const s = this.src = k === 'sdrconnect' ? new SdrConnect(host, port) : k === 'rtltcp' ? new RtlTcp(host, port, this.hz, this.wide, c.antenna) : k === 'spyserver' ? new Spy(host, port, this.hz, this.wide) : new UsbSdr(k, id, { rate: this.wide, antenna: c.antenna, dir: c.dir, hz: this.hz })
-    s.on('up', i => { this.info = i; if (s instanceof SdrConnect) this.at = s.hz; this.fails = 0; this.win = undefined; this.tell({ s: 'on', name: i.name, why: undefined, most: i.usable, antennas: i.antennas, tap: this.to.cfg().tap === 'if' || undefined, ask: !this.to.cfg().known || undefined }); s.gain(this.view.gain); this.aim() })
+    s.on('up', i => { this.info = i; if (s instanceof SdrConnect) this.at = s.hz; this.fails = 0; this.win = undefined; this.tell({ s: 'on', name: i.name, why: undefined, most: i.usable, antennas: i.antennas, kind: k, tap: this.to.cfg().tap === 'if' || undefined, ask: !this.to.cfg().known || undefined }); this.last = ''; this.part = { off: 0, n: 0 }; s.gain(this.view.gain); this.aim() })
+    s.on('knobs', l => { this.tell({ knobs: l }); for (const x of l) { const v = this.to.cfg().knobs[`${k}.${x.id}`]; if (v !== undefined) s.knob(x.id, v) } })
+    s.on('now', t => this.tell({ now: t }))
     s.on('over', v => this.tell({ over: v }))
     s.on('iq', (hz, rate, d) => this.iq(hz, rate, d))
     s.on('bad', async (code, text) => {
@@ -147,12 +155,19 @@ export class SdrDesk {
     return [mid + (w.lo - dial) * way, mid + (w.hi - dial) * way]
   }
   private last = ''
+  private part = { off: 0, n: 0 }
   private rate(force = false) {
     const i = this.info, w = this.win
     if (!i || !w || !this.src || this.hooking) return
-    this.len = fftFor(i.rate, w.hi - w.lo)
-    // short ones are noisy, so take a few together
-    const n = this.len * Math.max(1, Math.min(6, Math.floor(LONGEST / this.len))), ms = Math.round(1000 / this.view.fps), k = `${this.turn} ${n} ${ms}`
+    const [a, z] = this.span(this.kind === 'sdrconnect' ? this.at || this.hz : this.hz), lo = Math.min(a, z), hi = Math.max(a, z)
+    let r = i.rate
+    if (this.src.cuts) {
+      const m = halves(i.rate, hi - lo), h = (i.rate / 2 ** this.part.n) * PART * 0.5
+      if (m !== this.part.n || (m && (lo < this.part.off - h - 1 || hi > this.part.off + h + 1))) { this.part = { off: m ? (lo + hi) / 2 : 0, n: m }; this.src.cut(this.part.off, m) }
+      r /= 2 ** m
+    }
+    const p = plan(r, hi - lo, this.view.fps, this.view.bin), n = p.len * p.n, ms = Math.round(1000 / this.view.fps), k = `${this.turn} ${n} ${ms} ${p.len}`
+    this.len = p.len
     if (force || k !== this.last) { this.last = k; this.src.burst(n, ms) }
   }
   private iq(hz: number, rate: number, d: Float32Array) {
@@ -161,22 +176,24 @@ export class SdrDesk {
     const w = this.win
     if (!w || !this.info || this.quiet > Date.now()) return
     // the radio tells its new frequency a bit after the band slid along
-    if (this.to.cfg().tap === 'if') { const f = this.to.dial(this.view.nr); if (f !== this.was) { this.was = f; if (Date.now() - this.drew < 500) { this.quiet = Date.now() + 200; return } } }
+    if (this.to.cfg().tap === 'if') { const f = this.to.dial(this.view.nr); if (f !== this.was) { this.was = f; if (Date.now() - this.drew < 500) { this.quiet = Date.now() + 200 + 900 / this.view.fps; return } } }
     this.drew = Date.now()
-    const [a, b] = this.span(hz), o = this.lines.push(d, rate, Math.min(this.len || 8192, 2 ** Math.floor(Math.log2(d.length / 2))), a, b)
+    const [a, b] = this.span(hz), o = this.lines.push(d, rate, Math.min(this.len || 8192, 2 ** Math.floor(Math.log2(d.length / 2))), a, b, { avg: this.view.avg, flat: this.view.flat, mid: !this.part.n })
     if (o) this.to.line({ nr: this.view.nr, lo: Math.round(w.lo), hi: Math.round(w.hi), d: Buffer.from(o).toString('base64') })
   }
   private step() {
     if (this.s.s === 'off') return
     if (this.hooking) return
     if (Date.now() - this.seen > this.o.idle) { this.stop(); return }
-    if (this.to.busy(this.view.nr)) this.quiet = Date.now() + 250
+    if (this.to.busy(this.view.nr)) this.quiet = Date.now() + 100 + 900 / this.view.fps
     const i = this.info
     if (!i) return
     const dial = this.to.dial(this.view.nr)
     if (!dial) return
     const w = this.look1(dial, i.usable)
     if (!this.win || w.lo !== this.win.lo || w.hi !== this.win.hi) this.aim()
+    // on an IF the dial moves the band, not the window
+    else if (this.to.cfg().tap === 'if') this.rate()
   }
 
   private was = 0
@@ -211,7 +228,7 @@ export class SdrDesk {
     const good = () => { if (this.src !== src) throw new Error('The SDR went away while looking'); if (this.to.busy(nr)) throw new Error('The radio started sending, so this stopped'); if (Math.abs(this.to.dial(nr) - put) > 20) throw new Error('Someone turned the dial, so this stopped. Try again') }
     this.hooking = true; this.catch = () => {}; this.tell({ hook: true })
     try {
-      src.burst(LONGEST, 60)
+      src.cut(0, 0); this.part = { off: 0, n: 0 }; src.burst(LONGEST, 60)
       for (const l of [[dial, ...first], rest]) {
         const got = new Map<number, Float32Array[]>()
         for (const m of MOVES) {

@@ -12,10 +12,10 @@ static volatile double f0 = 14.1e6, fs0 = 2e6; static volatile int stop0; static
 static int trouble(const char *w) { const char *e = getenv("FAKE_SDR"); return e && strstr(e, w) != 0; }
 static void note(const char *f, double v) { const char *p = getenv("FAKE_LOG"); FILE *o = p ? fopen(p, "a") : 0; if (o) { fprintf(o, "%s %.0f\n", f, v); fclose(o); } }
 static void wave(float *o, int n) {
-  static double ph[3]; static unsigned r = 1; const double at[3] = { 14.025e6, 14.1e6, 14.2e6 }, lv[3] = { 1, 0.3, 0.1 };
+  static double ph[5]; static unsigned r = 1; const double at[5] = { 14.025e6, 14.1e6, 14.2e6, 14.061e6, 14.2471e6 }, lv[5] = { 1, 0.3, 0.1, 0.00018, 0.00018 }; int c = trouble("weak") ? 5 : 3, f = c == 5 ? 3 : 0;
   for (int i = 0; i < n; i++) {
     double a = 0, b = 0;
-    for (int k = 0; k < 3; k++) { double d = at[k] - f0; if (fabs(d) > fs0 / 2) continue; ph[k] += 2 * M_PI * d / fs0; if (ph[k] > M_PI) ph[k] -= 2 * M_PI; if (ph[k] < -M_PI) ph[k] += 2 * M_PI; a += lv[k] * cos(ph[k]); b += lv[k] * sin(ph[k]); }
+    for (int k = f; k < c; k++) { double d = at[k] - f0; if (fabs(d) > fs0 / 2) continue; ph[k] += 2 * M_PI * d / fs0; if (ph[k] > M_PI) ph[k] -= 2 * M_PI; if (ph[k] < -M_PI) ph[k] += 2 * M_PI; a += lv[k] * cos(ph[k]); b += lv[k] * sin(ph[k]); }
     r = r * 1103515245 + 12345; a += ((r >> 16 & 255) / 255. - .5) * .02; r = r * 1103515245 + 12345; b += ((r >> 16 & 255) / 255. - .5) * .02;
     o[2 * i] = (float)(a * amp * 20) + 0.02f; o[2 * i + 1] = (float)(b * amp * 20);
   }
@@ -25,6 +25,7 @@ static void pace(int n) { static double due; double t = now(); if (due < t - 200
 static int dying(void) { static double t; if (!t) t = now(); return trouble("die") && now() - t > 1500; }
 
 #if LIB == 1
+typedef struct { unsigned red, lna; double now; } FG;
 static SpCb fcb; static SpDevP fd; static SpCh fc; static SpP fp = { &fd, &fc, &fc }; static thread ft; static int held;
 THREAD(play) { static float w[2 * 1344]; static short a[1344], b[1344]; int loud = trouble("loud"), t = 0; (void)p_; while (!stop0) { wave(w, 1344); for (int i = 0; i < 1344; i++) { a[i] = (short)(w[2 * i] * 32767); b[i] = (short)(w[2 * i + 1] * 32767); } if (dying()) return 0; fcb.a(a, b, 0, 1344, 0, 0); if (loud && ++t == 200) fcb.ev(1, 1, &(int){ 0 }, 0); pace(1344); } return 0; }
 OUT int sdrplay_api_Open(void) { return trouble("service") ? 14 : 0; }
@@ -39,7 +40,7 @@ OUT int sdrplay_api_GetDeviceParams(void *d, SpP **p) { (void)d; *p = &fp; retur
 OUT int sdrplay_api_Init(void *d, SpCb *c, void *x) { (void)d; (void)x; fcb = *c; f0 = fc.t.rf.hz; fs0 = fd.fs.hz; note("init", f0); note("ant", fd.dx.ant); go(&ft, play); return 0; }
 OUT int sdrplay_api_Uninit(void *d) { (void)d; stop0 = 1; join(ft); note("uninit", 0); return 0; }
 /* takes 8 gain steps, like the real ones it says no to more */
-OUT int sdrplay_api_Update(void *d, int t, unsigned r, unsigned e) { (void)d; (void)t; (void)e; if (r == 0x20000) { f0 = fc.t.rf.hz; note("tune", f0); } if (r == 0x8000) { if (fc.t.gain.lna > 7) return 4; note("lna", fc.t.gain.lna); } if (r == 0x4000000) note("ack", 0); return 0; }
+OUT int sdrplay_api_Update(void *d, int t, unsigned r, unsigned e) { (void)d; (void)t; (void)e; if (r == 0x20000) { f0 = fc.t.rf.hz; note("tune", f0); } if (r == 0x8000) { if (fc.t.gain.lna > 7) return 4; note("lna", fc.t.gain.lna); note("red", fc.t.gain.red); if (fcb.ev) fcb.ev(0, 1, &(FG){ (unsigned)fc.t.gain.red, 0, 60 }, 0); } if (r == 0x1000000) note("agc", fc.c.agc.on); if (e == 8) note("notch", fd.dx.notch); if (r == 0x4000000) note("ack", 0); return 0; }
 OUT const char *sdrplay_api_GetErrorString(int e) { (void)e; return "sdrplay_api_Fail"; }
 #elif LIB == 2
 OUT uint32_t rtlsdr_get_device_count(void) { return trouble("none") ? 0 : 1; }

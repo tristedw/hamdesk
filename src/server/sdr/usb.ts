@@ -70,6 +70,8 @@ export class UsbSdr extends Source {
       if (k === 'Q') { const f = new Float32Array((d.length - 16) >> 2); Buffer.from(f.buffer).set(d.subarray(16)); this.emit('iq', d.readDoubleLE(0), d.readDoubleLE(8), f) }
       else if (k === 'I') { const [name, rate, usable, lo, hi, ants] = d.toString().split('\t'); this.emit('up', { name, rate: +rate, usable: +usable, lo: +lo, hi: +hi, antennas: ants ? ants.split(',') : [] }) }
       else if (k === 'O') { const t = d.toString(); if (t !== 'tune') this.emit('over', t === '1') }
+      else if (k === 'S') this.emit('knobs', d.toString().split(',').map(x => x.split(' ')).filter(x => x.length === 3).map(([id, lo, hi]) => ({ id, lo: +lo, hi: +hi })))
+      else if (k === 'N') { const [step, red, db] = d.toString().split(' '); this.emit('now', `front end step ${step}, IF turned down ${red} dB, ${db} dB in all`) }
       else if (k === 'E') { const [, code, text] = d.toString().match(/^(\S+) ?\S* ?([\s\S]*)$/) ?? []; this.fail(code ?? 'open', text) }
     }, () => this.fail('open'))
     p.stdout!.on('data', d => b.push(d)); p.stdin!.on('error', () => {})
@@ -78,6 +80,9 @@ export class UsbSdr extends Source {
   }
   private say(s: string) { if (this.p.stdin?.writable) this.p.stdin.write(s + '\n') }
   tune(hz: number) { this.say(`F ${Math.round(hz)}`) }
+  readonly cuts = true
+  cut(off: number, n: number) { this.say(`Z ${Math.round(off)} ${n}`) }
+  knob(id: string, v: number) { if (/^[a-z]{2,8}$/.test(id) && Number.isFinite(v)) this.say(`K ${id} ${Math.round(v)}`) }
   gain(p: number) { this.say(`G ${Math.round(p)}`) }
   burst(len: number, ms: number) { this.say(`B ${len} ${Math.round(ms)}`) }
   close() {

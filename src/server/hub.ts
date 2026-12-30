@@ -828,7 +828,7 @@ export class Hub {
       this.emit('settings', this.set)
       if (far) { for (const [id, x] of this.rotors) if (x.c.far) { x.close(); this.rotors.delete(id) } this.applyFar() }
       if (rig || far) this.applyRigs()
-      if (d('sdr') || far) this.sdr.restart()
+      if (far) this.sdr.restart(); else if (d('sdr')) this.sdr.changed(o.sdr, this.set.sdr)
       if (d('talk')) this.applyTalk()
       if (d('remoteMic')) this.applyMic()
       if (host) this.applyHost()

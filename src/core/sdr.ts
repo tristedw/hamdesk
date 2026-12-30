@@ -30,20 +30,22 @@ export interface SdrCfg {
   off: IfOff
   /** someone said, or HamDesk found out, how it is hooked up */
   known: boolean
+  /** the SDR's own gain and filters, by kind and name. Only what someone set, the rest is automatic */
+  knobs: Record<string, number>
 }
-export const sdrCfg = (): SdrCfg => ({ kind: 'auto', id: '', host: '127.0.0.1', port: 0, antenna: '', dir: '', wide: 2e6, ppm: 0, shift: 0, tap: 'antenna', ifHz: 0, flip: false, off: { U: 0, L: 0, C: 0, O: 0 }, known: false })
+export const sdrCfg = (): SdrCfg => ({ kind: 'auto', id: '', host: '127.0.0.1', port: 0, antenna: '', dir: '', wide: 2e6, ppm: 0, shift: 0, tap: 'antenna', ifHz: 0, flip: false, off: { U: 0, L: 0, C: 0, O: 0 }, known: false, knobs: {} })
 /** What the panel wants to see. span 0 is the whole band, gain -1 is automatic. */
-export interface SdrView { nr: number; span: number; gain: number; fps: number }
+export interface SdrView { nr: number; span: number; gain: number; fps: number; /** width in Hz to tell signals apart, 0 is automatic */ bin?: number; /** 0 to 1, how much of the lines before to keep */ avg?: number; /** level out slopes in the noise */ flat?: boolean }
+/** Something the SDR lets one set. */
+export interface Knob { id: string; lo: number; hi: number }
 export interface SdrFound { kind: SdrKind; id: string; name: string }
-export interface SdrState { s: 'off' | 'look' | 'on' | 'no'; name?: string; why?: string; over?: boolean; /** widest view it can give */ most?: number; antennas?: string[]; found: SdrFound[]; /** hangs on the IF of the radio */ tap?: boolean; /** nobody said yet how it is hooked up */ ask?: boolean; /** moving the dial to find that out */ hook?: boolean }
+export interface SdrState { s: 'off' | 'look' | 'on' | 'no'; name?: string; why?: string; over?: boolean; /** widest view it can give */ most?: number; antennas?: string[]; found: SdrFound[]; /** hangs on the IF of the radio */ tap?: boolean; /** nobody said yet how it is hooked up */ ask?: boolean; /** moving the dial to find that out */ hook?: boolean; kind?: SdrKind; knobs?: Knob[]; /** what its gain is right now */ now?: string }
 export const NOSDR: SdrState = { s: 'off', found: [] }
 /** One line of the waterfall. d is base64, a byte for each step from lo to hi. */
 export interface SdrLine { nr: number; lo: number; hi: number; d: string }
 
 export const BINS = 800
 export const LONG = 65536
-/** How long a transform has to be so the view is still sharp. */
-export const fftFor = (rate: number, span: number) => Math.min(LONG, Math.max(1024, 2 ** Math.ceil(Math.log2((rate / span) * BINS))))
 
 /** What to show around the dial. Stays put until the dial gets near the edge, so the waterfall does not jump about. */
 export function windowFor(dial: number, span: number, most: number, was?: { lo: number; hi: number }, steady = true): { lo: number; hi: number } {
@@ -72,41 +74,73 @@ function win(n: number) {
   if (!w) { w = new Float32Array(n); for (let k = 0; k < n; k++) { const a = (2 * Math.PI * k) / (n - 1); w[k] = 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a) } wins.set(n, w) }
   return w
 }
+/** Widest part to use after halving the rate, next to that the filter lets other signals through. */
+export const PART = 0.75
+/** How often the rate can be halved and still hold the view. */
+export function halves(rate: number, span: number) { let n = 0; while (n < 12 && span <= (rate / 2 ** (n + 1)) * PART) n++; return n }
+/** How long a transform and how many of them for one line. bin is the width to tell signals apart in Hz, 0 picks one that suits a weak CW signal. */
+export function plan(rate: number, span: number, fps: number, bin = 0): { len: number; n: number } {
+  const all = Math.min(rate * 0.9, WORK) / fps
+  let len = 2 ** Math.ceil(Math.log2(rate / (bin || Math.min(60, Math.max(3, span / 3200)))))
+  // more time than a line has only when asked for
+  while (len > (bin ? Math.max(all, rate / 2) : all) || len * Math.min(fps, rate / len) > WORK * 1.3) len /= 2
+  len = Math.min(LONG, Math.max(512, len))
+  return { len, n: Math.max(1, Math.min(16, Math.floor(Math.min(all, 262144) / len))) }
+}
+/** Samples a second to work through at most, an old two core computer has to keep up. */
+const WORK = 800000
 /** Turns bursts into lines and keeps the noise at one height, whatever the gain does. */
 export class Lines {
-  private floor?: number
-  reset() { this.floor = undefined }
-  /** iq: I and Q in turn. from and to are Hz from the middle, from can be the higher one when the band is upside down. */
-  push(iq: Float32Array, rate: number, len: number, from: number, to: number, bins = BINS): Uint8Array | null {
-    const n = Math.floor(iq.length / 2 / len)
+  private floor?: Float32Array
+  private old?: Float32Array
+  private key = ''
+  reset() { this.floor = this.old = undefined }
+  /** iq: I and Q in turn. from and to are Hz from the middle, from can be the higher one when the band is upside down.
+      avg: how much of the lines before to keep, 0 to 1. flat: level out slopes in the noise. mid: take the false signal in the middle out. */
+  push(iq: Float32Array, rate: number, len: number, from: number, to: number, o: { bins?: number; avg?: number; flat?: boolean; mid?: boolean } = {}): Uint8Array | null {
+    const n = Math.floor(iq.length / 2 / len), bins = o.bins ?? BINS
     if (!n) return null
-    const w = win(len), sum = new Float32Array(len), re = new Float32Array(len), im = new Float32Array(len)
+    const w = win(len), re = new Float32Array(len), im = new Float32Array(len)
+    let sum = new Float32Array(len)
     for (let b = 0; b < n; b++) {
-      // most SDRs have a false signal in the middle, take just that out
       let mr = 0, mi = 0, all = 0
       const at = b * len * 2
-      for (let k = 0; k < len; k++) { mr += iq[at + 2 * k] * w[k]; mi += iq[at + 2 * k + 1] * w[k]; all += w[k] }
-      mr /= all; mi /= all
+      if (o.mid !== false) { for (let k = 0; k < len; k++) { mr += iq[at + 2 * k] * w[k]; mi += iq[at + 2 * k + 1] * w[k]; all += w[k] } mr /= all; mi /= all }
       for (let k = 0; k < len; k++) { re[k] = (iq[at + 2 * k] - mr) * w[k]; im[k] = (iq[at + 2 * k + 1] - mi) * w[k] }
       fft(re, im)
-      for (let k = 0; k < len; k++) sum[k] += re[k] * re[k] + im[k] * im[k]
+      for (let k = 0; k < len; k++) sum[k] += (re[k] * re[k] + im[k] * im[k]) / n / len
     }
+    const key = `${rate} ${len} ${Math.round(from)} ${Math.round(to)}`
+    if (key !== this.key) { this.key = key; this.old = undefined }
+    if (o.avg && this.old) { const q = this.old; for (let k = 0; k < len; k++) sum[k] = q[k] * o.avg + sum[k] * (1 - o.avg) }
+    this.old = o.avg ? sum : undefined
     const hz = rate / len, db = new Float32Array(bins), step = (to - from) / bins
     for (let x = 0; x < bins; x++) {
       const a = (from + x * step) / hz, z = (from + (x + 1) * step) / hz, p = Math.round(Math.min(a, z)), q = Math.max(p + 1, Math.round(Math.max(a, z)))
       let top = 0, seen = false
       for (let k = p; k < q; k++) if (k >= -len / 2 && k < len / 2) { seen = true; const v = sum[k < 0 ? k + len : k]; if (v > top) top = v }
-      db[x] = seen ? 10 * Math.log10(top / n / len + 1e-15) : NaN
+      db[x] = seen ? 10 * Math.log10(top + 1e-15) : NaN
     }
-    const s = db.filter(v => v === v).sort()
-    if (!s.length) return null
-    const q = s[s.length >> 2]
-    this.floor = this.floor === undefined || Math.abs(q - this.floor) > 6 ? q : this.floor + (q - this.floor) * 0.3
-    const o = new Uint8Array(bins)
-    for (let x = 0; x < bins; x++) o[x] = db[x] === db[x] ? Math.max(0, Math.min(255, Math.round(30 + (db[x] - this.floor) * 2))) : 0
-    return o
+    const low = (a: number, b: number) => { const s = db.slice(Math.max(0, a), b).filter(v => v === v).sort(); return s.length ? s[s.length >> 2] : NaN }
+    const all = low(0, bins)
+    if (all !== all) return null
+    // wide pieces, a voice must not be taken for noise
+    const m = o.flat && Math.abs(to - from) >= 100000 ? Math.min(16, Math.floor(Math.abs(to - from) / 25000)) : 1, now = new Float32Array(m)
+    for (let k = 0; k < m; k++) { const v = m === 1 ? all : low(Math.floor(((k - 0.25) * bins) / m), Math.ceil(((k + 1.25) * bins) / m)); now[k] = v === v ? v : all }
+    // a piece full of signals takes the level of its quieter neighbor
+    if (m > 2) { const c = now.slice(); for (let k = 0; k < m; k++) { const q = Math.min(k ? c[k - 1] : c[1], k < m - 1 ? c[k + 1] : c[m - 2]); if (c[k] > q + 6) now[k] = q + 6 } }
+    if (!this.floor || this.floor.length !== m || Math.abs(now.reduce((s, v, k) => s + v - this.floor![k], 0) / m) > 6) this.floor = now
+    else for (let k = 0; k < m; k++) this.floor[k] += (now[k] - this.floor[k]) * 0.3
+    const f = this.floor, out = new Uint8Array(bins)
+    for (let x = 0; x < bins; x++) {
+      const p = Math.min(m - 1, Math.max(0, ((x + 0.5) / bins) * m - 0.5)), k = Math.floor(p), base = f[k] + ((f[Math.min(m - 1, k + 1)] - f[k]) * (p - k))
+      out[x] = db[x] === db[x] ? Math.max(1, Math.min(255, Math.round(NOISE + (db[x] - base) * 2))) : 0
+    }
+    return out
   }
 }
+/** Height of the noise in a line, each dB above it is 2. */
+export const NOISE = 30
 
 // ---- why there is no picture
 const MAKERS: [RegExp, SdrKind, string][] = [

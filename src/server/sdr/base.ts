@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events'
+import type { Knob } from '../../core/sdr.ts'
 
 export interface Info { name: string; rate: number; usable: number; lo: number; hi: number; antennas: string[] }
 /** bad: a code word and more about it, the source is done after that. */
-type Ev = { up: [Info]; iq: [number, number, Float32Array]; over: [boolean]; bad: [string, string] }
+type Ev = { up: [Info]; iq: [number, number, Float32Array]; over: [boolean]; bad: [string, string]; knobs: [Knob[]]; now: [string] }
 /** Anything that can be tuned and gives samples now and then. */
 export abstract class Source extends EventEmitter<Ev> {
   protected dead = false
@@ -12,6 +13,11 @@ export abstract class Source extends EventEmitter<Ev> {
   abstract gain(pct: number): void
   /** samples in one burst, and the pause to the next */
   abstract burst(len: number, ms: number): void
+  /** Can it cut out a part itself: its middle, from where it is tuned, and how often to halve the rate. */
+  readonly cuts: boolean = false
+  cut(_off: number, _halves: number) {}
+  /** -1 is automatic */
+  knob(_id: string, _v: number) {}
   close() { this.dead = true }
 }
 /** Takes bursts out of a stream that never stops. */
