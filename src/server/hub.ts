@@ -196,6 +196,7 @@ export class Hub {
   // ---- hardware
   applyAll() { this.applyFar(); this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors(); this.applyPaddle() }
 
+  private live(nr: number) { const r = this.rigs[nr - 1]; if (r && !r.s.connected) throw new Error(r.s.power ? 'The radio is off' : r.s.error || 'The radio is not answering') }
   private putMode(nr: number, mode: string) { const r = this.rigs[nr - 1]; const g = group(mode); const m = mode === 'SSB' ? ssbMode(this.radios()[nr - 1].freqA) : mode; if (r) { const hw = g === 'DG' && m !== 'RTTY' ? this.set.digi.dataMode : m; const send = this.set.digi.engine === 'builtin' && this.set.digi.fsk[nr - 1].kind === 'afsk' && m === 'RTTY' && this.set.ptt[nr - 1] !== 'none' ? 'LSB' : hw; r.s.soft = send !== m ? [m, send] : undefined; r.setMode(send, (g === 'DG' || (g === 'PH' && this.set.rigs[nr - 1].voiceData)) && (send === 'USB' || send === 'LSB')); this.emit('radio', r.s) } else { this.manual[nr - 1].mode = m; this.emit('radio', { ...this.manual[nr - 1] }) } }
   private autos: (AutoBand | null)[] = [null, null]
   private auto(nr: number, r: Rig) {
@@ -864,8 +865,9 @@ export class Hub {
     freeNr: (band: string, n: number) => { const b = this.eng?.def.nrPerBand ? band : '*'; this.claims.delete(`${b}|${n}`); this.net?.all({ t: 'nr', band: b, n: -n }) },
     resetNr: () => { this.claims.clear() },
 
-    freq: (nr: number, vfo: 'A' | 'B', hz: number) => { this.seeks[nr - 1]?.leave(); const r = this.rigs[nr - 1]; if (!(hz > 0)) return; if (r && !r.s.connected) throw new Error(r.s.power ? 'The radio is off' : r.s.error || 'The radio is not answering'); if (r) r.setFreq(vfo, Math.round(hz)); else { const m = this.manual[nr - 1]; if (vfo === 'A') m.freqA = hz; else m.freqB = hz; this.emit('radio', { ...m }) } },
-    mode: (nr: number, mode: string) => { this.seeks[nr - 1]?.stop(); this.putMode(nr, mode); const r = this.rigs[nr - 1]; if (r) this.autos[nr - 1]?.hand(shownMode(r.s)) },
+    freq: (nr: number, vfo: 'A' | 'B', hz: number) => { this.seeks[nr - 1]?.leave(); if (!(hz > 0)) return; this.live(nr); const r = this.rigs[nr - 1]; if (r) r.setFreq(vfo, Math.round(hz)); else { const m = this.manual[nr - 1]; if (vfo === 'A') m.freqA = hz; else m.freqB = hz; this.emit('radio', { ...m }) } },
+    /** With `go` it also moves there. Mode first, some radios shift the dial when it changes. */
+    mode: (nr: number, mode: string, go?: { vfo: 'A' | 'B'; hz: number }) => { if (go) this.live(nr); this.seeks[nr - 1]?.stop(); this.putMode(nr, mode); if (go) this.api.freq(nr, go.vfo, go.hz); const r = this.rigs[nr - 1]; if (r) this.autos[nr - 1]?.hand(shownMode(r.s)) },
     /** Back to the mode of the band part, after one was picked by hand. */
     autoMode: (nr: number) => { this.autos[nr - 1]?.resume() },
     split: (nr: number, on: boolean, txHz?: number) => { const r = this.rigs[nr - 1], s = r?.s ?? this.manual[nr - 1]; const o = s.vfo === 'A' ? 'B' : 'A'; if (txHz) this.api.freq(nr, o, txHz); if (r) r.setSplit(on); else { this.manual[nr - 1].split = on; this.emit('radio', { ...this.manual[nr - 1] }) } },

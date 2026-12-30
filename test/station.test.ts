@@ -519,6 +519,15 @@ describe.skipIf(!canWire)('voice through the data jack', () => {
     await m.h.api.ptt(1, false, ''); await wait(() => !gear.s.ptt); await wait(() => !s.rig().s.ptt)
     m.h.api.mode(1, 'CW'); await wait(() => gear.s.mode.A === 'CW' && !gear.s.data)
   })
+  it('goes to a spot with the mode, past the dial jump, here and over the link', async () => {
+    const { s, gear, m } = await real(false); gear.pitch = 700; await wait(() => m.h.far?.up && m.rig()?.s.connected)
+    for (const [h, rig] of [[m.h, m.rig], [s.h, s.rig]] as const) {
+      h.api.mode(1, 'USB', { vfo: 'A', hz: 14183500 }); await wait(() => gear.s.mode.A === 'USB' && gear.s.A === 14183500); await nap(500); expect([gear.s.A, rig().s.freqA, rig().s.mode]).toEqual([14183500, 14183500, 'USB'])
+      h.api.mode(1, 'CW', { vfo: 'A', hz: 14025000 }); await wait(() => gear.s.mode.A === 'CW' && gear.s.A === 14025000); await nap(500); expect([gear.s.A, rig().s.freqA]).toEqual([14025000, 14025000])
+    }
+    s.set(x => { x.auto.on = true }); await nap(1500); s.h.api.mode(1, 'USB', { vfo: 'A', hz: 14183500 }); await nap(3000); expect([gear.s.A, gear.s.mode.A]).toEqual([14183500, 'USB'])
+    gear.modes = []; s.h.api.mode(1, 'CWR', { vfo: 'A', hz: 14025000 }); await nap(3500); expect(gear.s.A).toBe(14025000); expect(gear.modes.length).toBe(1)
+  }, 30000)
   it('stays plain sideband otherwise', async () => {
     const { gear, m } = await real(false); await wait(() => m.h.far?.up && m.rig()?.s.connected)
     m.h.api.mode(1, 'USB'); await wait(() => gear.s.mode.A === 'USB'); await nap(200); expect(gear.s.data).toBe(false)

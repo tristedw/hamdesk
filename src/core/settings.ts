@@ -123,7 +123,7 @@ export interface Settings {
   aim: { presets: { name: string; deg: number }[]; beam: number }
   antennas: Antenna[]
   autoAntenna: boolean
-  tune: { ssbStep: number; cwStep: number; pgStep: number; ssbTol: number; cwTol: number; wipeOnQsy: boolean; autoRun: boolean; resetRx: boolean; modeFrom: 'radio' | 'plan' | 'contest' | 'always'; always: string; topAfterLog: boolean; spotMode: boolean; snap: boolean }
+  tune: { ssbStep: number; cwStep: number; pgStep: number; ssbTol: number; cwTol: number; wipeOnQsy: boolean; autoRun: boolean; resetRx: boolean; modeFrom: 'radio' | 'plan' | 'contest' | 'always'; always: string; topAfterLog: boolean; spotMode: boolean; snap: boolean; modeGo: boolean }
   plan: BandPlan
   /** mode and filter by the part of the band */
   auto: AutoSet
@@ -177,7 +177,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
     score: { on: false, urls: 'https://contestonlinescore.com/post/', user: '', pass: '', minutes: 2 },
     net: { on: false, name: '', key: '', port: 12070, peers: '', block: 'none', role: 'run', shareSpots: true },
     sdr: sdrCfg(), rotors: [], rotorShare: { on: false, port: 12040, send: '127.0.0.1:13010' }, aim: { presets: [], beam: 60 }, antennas: [], autoAntenna: false,
-    tune: { ssbStep: 100, cwStep: 20, pgStep: 1000, ssbTol: 500, cwTol: 300, wipeOnQsy: true, autoRun: true, resetRx: true, modeFrom: 'radio', always: 'CW', topAfterLog: false, spotMode: false, snap: true }, plan: {}, auto: { on: false, cw: 'normal', ph: 'normal', dg: 'wide' },
+    tune: { ssbStep: 100, cwStep: 20, pgStep: 1000, ssbTol: 500, cwTol: 300, wipeOnQsy: true, autoRun: true, resetRx: true, modeFrom: 'radio', always: 'CW', topAfterLog: false, spotMode: false, snap: true, modeGo: true }, plan: {}, auto: { on: false, cw: 'normal', ph: 'normal', dg: 'wide' },
     log: { warnZone: true, showQ: true, keepSerial: true, clearExchOnCall: true, historyOn: true, confirmDelete: true, mouseTune: true, markUnknown: true, skipNonMults: false },
     keys: {}, macros: [], view: {}, expected: {}, look: lookNow(), access: { speak: false, check: true, logged: true, freq: true, notes: true, voice: '', rate: 1.2, vol: 1, phonetic: false, flash: false }, layouts: {}, ctyDate: '', scpDate: '', backupDir: '', update: { auto: true },
     noise: noiseDefaults(),

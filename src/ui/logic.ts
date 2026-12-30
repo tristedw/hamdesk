@@ -5,6 +5,7 @@ import * as pile from './pileup.ts'
 import { checkField, fieldsFor, side, type Field } from '../core/contest.ts'
 import { expand, esm, phonetic, splitNr, type Msg, type MsgCtx, type MsgSet, type Step } from '../core/messages.ts'
 import { band as bandInfo, bandOf, fmtKhz, group, modeFor, parseFreq } from '../core/bands.ts'
+import { modeSpot, partOf } from '../core/autoband.ts'
 import { cut, isCall, uncut } from '../core/call.ts'
 import { gridToLL, bearing, distance, isGrid } from '../core/geo.ts'
 import { normState } from '../core/sections.ts'
@@ -354,7 +355,23 @@ export function setBand(i: number, id: string) {
 }
 const lastF: Record<string, number> = {}
 export function stepBand(i: number, d: 1 | -1) { const s = get(), l = (s.eng?.def.bands ?? ['160m', '80m', '40m', '20m', '15m', '10m']).filter(b => bandInfo(b)), k = l.indexOf(bandAt(i)); setBand(i, l[(k + d + l.length) % l.length]) }
-export function setMode(i: number, m: string) { const f = freq(i); rpc.mode(radioNr(i), m === 'SSB' ? modeFor('PH', f) : m).catch(fail) }
+/** Where each mode was last used inside its own part of a band. */
+const lastIn: Record<string, number> = {}
+const inKey = (i: number, b: string, m: string, s = get()) => radioNr(i, s) + vfoOf(i, s) + b + (m === 'CWR' ? 'CW' : m)
+const partArgs = (s: S) => { const d = s.eng?.def; return [s.set.plan, d?.modes, d?.digi ?? (!d || d.kind === 'general' ? undefined : 'RTTY')] as const }
+/** A mode picked by hand. It also goes to that mode's part of the band, unless we are there or sending. */
+export function setMode(i: number, pick: string) {
+  const s = get(), f = freq(i), r = radio(i), nr = radioNr(i), m = pick === 'SSB' ? modeFor('PH', f) : pick
+  const to = !s.set.tune.modeGo || r.ptt || s.sending || s.tx.nr === nr ? null : modeSpot(f, m, lastIn[inKey(i, bandOf(f), m)], ...partArgs(s))
+  if (to === null) return void rpc.mode(nr, m).catch(fail)
+  if (s.en[i].call) wipe(i)
+  setRun(i, false)
+  jumped[i] = Date.now()
+  before[i] = { f, m: r.mode }
+  settle(nr)
+  rpc.mode(nr, m, { vfo: vfoOf(i), hz: to }).catch(fail)
+  if (r.split) rpc.split(nr, false).catch(() => {})
+}
 /** Turns it on or off, or picks it up again after a mode was set by hand. */
 export function autoMode(i: number) { const on = get().set.auto.on; if (on && radio(i).auto === 'held') rpc.autoMode(radioNr(i)).catch(fail); else setCfg(s => { s.auto.on = !on }) }
 export function step(i: number, d: 1 | -1, big = false) { const s = get(), t = s.set.tune, n = big ? t.pgStep : grpAt(i) === 'PH' ? t.ssbStep : t.cwStep; const base = pend[i] && Date.now() - pend[i]!.t < 600 ? pend[i]!.f : freq(i); const f = Math.round((base + d * n) / 10) * 10; pend[i] = { f, t: Date.now() }; settle(radioNr(i)); rpc.freq(radioNr(i), vfoOf(i), f).catch(fail) }
@@ -368,6 +385,7 @@ hooks.radio = (r, o) => {
     if (radioNr(i, s) !== r.nr) continue
     const f = freq(i, s), e = s.en[i], b = bandOf(f), was = o ? (vfoOf(i, s) === 'A' ? o.freqA : o.freqB) : f
     if (b) lastF[r.nr + vfoOf(i, s) + b + grpAt(i, s)] = f
+    if (b && partOf(f, ...partArgs(s))?.mode === (r.mode === 'CWR' ? 'CW' : r.mode)) lastIn[inKey(i, b, r.mode, s)] = f
     if (f === was) continue
     if (s.set.autoAntenna && b && bandOf(was) !== b) rpc.autoAnt(r.nr, b).catch(() => {})
     if (e.claimed && s.eng?.def.nrPerBand && e.nrBand !== b) { release(e); setEn(i, { claimed: false, nr: 0 }); if (e.call) claim(i) }

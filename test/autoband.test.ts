@@ -1,6 +1,7 @@
 // Mode and filter by the part of the band, against a pretend FT-450D.
 import { describe, expect, it } from 'vitest'
-import { partOf, type AutoSet } from '../src/core/autoband.ts'
+import { modeSpot, partOf, type AutoSet } from '../src/core/autoband.ts'
+import { BANDS, bandOf } from '../src/core/bands.ts'
 import { RIGS, defaults, rigCfg } from '../src/core/settings.ts'
 import { AutoBand } from '../src/server/autoband.ts'
 import { makeRig } from '../src/server/rigs.ts'
@@ -27,6 +28,29 @@ describe('parts of the band', () => {
     expect([14074, 14085, 14030].map(k => m(k, {}, ['DG'], 'RTTY'))).toEqual(['RTTY', 'RTTY', 'RTTY'])
     expect([14074, 14090].map(k => m(k, {}, ['CW', 'PH']))).toEqual(['CW', 'CW'])
     expect(m(14074, {}, ['CW', 'PH', 'DG'], 'RTTY')).toBe('FT8')
+  })
+})
+
+describe('picking a mode by hand', () => {
+  const go = (khz: number, mode: string, ...a: [number?, Record<string, { cw: number; dg: number }>?, ('CW' | 'PH' | 'DG')[]?, string?]) => { const f = modeSpot(khz * 1000, mode, ...a); return f && f / 1000 }
+  it('goes to its part of the band', () => {
+    expect([14200, 7150, 3750, 1900, 10145, 18130, 24950, 14074, 50150, 144200, 5371.5].map(k => go(k, 'CW'))).toEqual([14025, 7025, 3525, 1825, 10115, 18081.5, 24902.5, 14025, 50050, 144060, 5352.5])
+    expect([14025, 14074, 18080, 21030, 28030, 50050, 146520, 5352].map(k => go(k, 'USB'))).toEqual([14183.5, 14183.5, 18129.5, 21250, 28700, 50150, 144200, 5360])
+    expect([7025, 3525, 1820].map(k => go(k, 'LSB'))).toEqual([7140, 3733.5, 1896.5]); expect(go(14200, 'CWR')).toBe(14025)
+  })
+  it('stays put when it should', () => {
+    expect([[14030, 'CW'], [14030, 'CWR'], [14250, 'USB'], [7150, 'LSB']].map(([k, m]) => go(k as number, m as string))).toEqual([null, null, null, null])
+    expect([[14030, 'LSB'], [7030, 'USB'], [10110, 'USB'], [10110, 'LSB'], [12000, 'USB'], [14030, 'AM'], [14030, 'FM'], [14030, 'RTTY'], [5352, 'LSB']].map(([k, m]) => go(k as number, m as string))).toEqual(Array(9).fill(null))
+  })
+  it('goes back to the last spot, if it is still in that part', () => {
+    expect(go(14025, 'USB', 14267000)).toBe(14267); expect(go(14025, 'USB', 14040000)).toBe(14183.5); expect(go(14025, 'USB', 7150000)).toBe(14183.5)
+    expect(go(14025, 'USB', 14120000, { '20m': { cw: 14070000, dg: 14150000 } })).toBe(14216.5)
+  })
+  it('keeps to the contest', () => {
+    expect(go(14100, 'CW', undefined, {}, ['CW'])).toBeNull(); expect(go(14025, 'USB', undefined, {}, ['CW'])).toBeNull()
+  })
+  it('has a spot for every band', () => {
+    for (const b of BANDS) { const f = modeSpot(b.hi, 'CW'), u = modeSpot(b.lo, b.lo < 1e7 && b.id !== '60m' ? 'LSB' : 'USB'); for (const x of [f, u]) if (x) expect(bandOf(x)).toBe(b.id) }
   })
 })
 
