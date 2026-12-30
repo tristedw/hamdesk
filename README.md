@@ -252,9 +252,12 @@ shortcut to `HamDesk.exe` in the folder that `shell:startup` opens.
    the code and press **Connect to the station**. There is no relay to fill in.
 
 A new friend can listen and tune. Pick **Transmit too** only for people who are licensed for
-it, it is your station and you answer for it. **Off** cuts one person off at once, the others
-keep their codes. One person can be on at a time. Friends can't push you off, and when one of
-them is on you can press **Take over**. Never give anyone your own station code.
+it, it is your station and you answer for it. They can't use VOX, and transmit settings they
+change go back when they leave. **Off** cuts one person off at once, the others keep their
+codes.
+
+One person can be on at a time. Friends can't push you off, and when one of them is on you
+can press **Take over**. Never give anyone your own station code.
 
 If your relay is from before 0.7.16, download the source code again, run
 `node deploy.mjs same` in its `relay` folder and paste your relay line. The line stays the same.

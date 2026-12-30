@@ -122,10 +122,11 @@ export class Hub {
     const last = this.store.get<string>('cur')
     if (last) this.open(last)
     this.hookSpots()
+    this.before = this.store.get('palBefore') ?? []
     this.applyAll()
     this.timers.push(setInterval(() => this.spots.sweep(this.set.filter.minutes), 20000))
     this.timers.push(setInterval(() => this.radioUdp(true), 10000))
-    this.timers.push(setInterval(() => this.netState(), 2000))
+    this.timers.push(setInterval(() => { this.netState(); this.palTidy() }, 2000))
     this.timers.push(setInterval(() => this.boxHint(), 10000))
     this.timers.push(setInterval(() => this.scoreTick(), 15000))
     this.timers.push(setInterval(() => this.autoBackup(), 30 * 60000))
@@ -482,7 +483,7 @@ export class Hub {
     this.tellHost({ on: h.on, up: false, guest: '', since: 0, why: undefined, relay: undefined })
     if (!h.on || this.set.far.on) return
     if (!h.key) { this.set = { ...this.set, host: { ...h, key: randomBytes(18).toString('base64url') } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
-    const a = this.api, sends = (nr: number, id: string) => { const why = (this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && this.host?.may(); if (why) throw new Error(why) }
+    const a = this.api, sends = (nr: number, id: string) => { const why = (this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && this.host?.may(); if (why) throw new Error(why); if (this.host?.pal) this.palCtl(nr, id) }
     this.host = new Host(h.port, this.set.host.key, h.pals, {
       version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q) },
       // whoever was just pushed off wants back in, no need to say so
@@ -501,6 +502,7 @@ export class Hub {
         const id = x.pal ?? this.hostState.pal
         if ('guest' in x && id) { this.seenPals[id] = Date.now(); this.store.set('palSeen', this.seenPals) }
         this.tellHost(x)
+        if ('guest' in x) this.palTidy()
       },
       calls: {
         freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, hush: a.hush, power: a.power, watch: a.watch,
@@ -513,6 +515,26 @@ export class Hub {
     if (h.relay && h.pass) { this.tellHost({ relay: { s: 'wait' } }); this.post = new RelayPost(h.relay, h.pass, {
       keyOf: who => (who ? this.set.host.pals.find(p => p.id === who && p.may !== 'off')?.key : this.set.host.key), join: (p, who) => this.host?.join(p, who), knock: who => { const p = this.set.host.pals.find(x => x.id === who); if (p) this.host?.knock(p) },
     }, relay => { this.tellHost({ relay }); if (relay.s === 'on') this.host?.again() }); this.applyPals() }
+  }
+  /** Transmit settings a friend changed, as they were before. Kept in the file, so a restart does not lose them. */
+  private before: { nr: number; id: string; v: number }[] = []
+  private palCtl(nr: number, id: string) {
+    const r = this.rigs[nr - 1], c = r?.ctl(id)
+    if (!r || c?.g !== 'tx') return
+    const why = this.host!.may()
+    if (why) throw new Error(why)
+    // VOX would go on sending whatever it hears after they left
+    if (id.startsWith('vox')) throw new Error('Only the owner of the station can use VOX')
+    if (c.k === 'do' || this.before.some(x => x.nr === nr && x.id === id)) return
+    const v = r.vals[id]
+    if (v === undefined) throw new Error('The station has not read that setting yet, try again')
+    this.before.push({ nr, id, v }); this.store.set('palBefore', this.before)
+  }
+  /** Puts them back once the friend is gone and the radio is there. */
+  private palTidy() {
+    if (!this.before.length || this.hostState.pal) return
+    const left = this.before.filter(x => { const r = this.rigs[x.nr - 1]; if (!r?.s.connected || r.s.ptt) return true; try { r.setCtl(x.id, x.v); return false } catch { return true } })
+    if (left.length !== this.before.length) { this.before = left; this.store.set('palBefore', left) }
   }
   private applyPals() { this.post?.allow(this.set.host.pals.filter(p => p.may !== 'off').map(p => p.id)) }
   /** Sound blocks from our own window: the radio's sound for a guest, or ours for the station's radio. */

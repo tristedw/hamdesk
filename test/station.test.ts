@@ -408,6 +408,16 @@ describe('friends', () => {
     await s.h.api.pals({ do: 'may', id: a.id, may: 'send' }); s.set(x => { x.host.send = false }); await wait(() => !m.h.far!.s.send)
     expect(b.code.key).not.toBe(a.code.key)
   }, 20000)
+  it('leave the transmit settings as they found them', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A', 'send'), b = await add(s, 'B'), m = await come(a.code); await up(m); await wait(() => m.rig()?.s.connected)
+    const was = s.rig().vals.pwr, mic = s.rig().vals.mic, ask = (x: typeof m, id: string, v: number) => x.h.far!.call('ctl', [1, id, v])
+    await ask(m, 'pwr', 40); await ask(m, 'pwr', 60); await ask(m, 'mic', 12); await wait(() => s.rig().vals.pwr === 60); expect(was).not.toBe(60)
+    await expect(ask(m, 'vox', 1)).rejects.toThrow('VOX'); await expect(ask(m, 'voxg', 1)).rejects.toThrow('VOX')
+    m.h.far!.close(); await wait(() => s.rig().vals.pwr === was && s.rig().vals.mic === mic); expect(s.h.store.get('palBefore')).toEqual([])
+    const n = await come(b.code); await up(n); await expect(ask(n, 'pwr', 80)).rejects.toThrow('only lets you listen'); await ask(n, 'af', 33); await wait(() => s.rig().vals.af === 33); n.h.far!.close(); await wait(() => !s.last('host').guest)
+    // the owner's own changes stay
+    const me = await via(at, s.key); await up(me); await ask(me, 'pwr', 55); await wait(() => s.rig().vals.pwr === 55); me.h.far!.close(); await nap(2500); expect(s.rig().vals.pwr).toBe(55)
+  }, 30000)
   it('are gone at once when cut off, and nobody else notices', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A', 'send'), b = await add(s, 'B'), m = await come(a.code); await up(m)
     await wait(() => m.rig()?.s.connected); m.h.api.mode(1, 'USB'); await wait(() => m.rig().s.mode === 'USB'); await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt)
