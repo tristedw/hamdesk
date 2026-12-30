@@ -5,6 +5,7 @@ import { Part } from './part.tsx'
 import { Num, Txt, useDevs, type Set2 } from './settings.tsx'
 import { rpc } from './rpc.ts'
 import { Pals } from './pals.tsx'
+import { listens, names, turn } from './crew.tsx'
 import { useFarSound } from './far.ts'
 import { STATION, dropFar, makeCode, readCode, readRelay, useFar } from '../core/station.ts'
 import type { Settings } from '../core/settings.ts'
@@ -34,7 +35,8 @@ function Home({ s, set }: { s: Settings; set: Set2 }) {
     <p className="dim">Your own radio, sound and rotor settings are kept and come back when you disconnect.</p>{more}</>
   return <>
     <h3 className="row"><span className={'lamp' + (st.s === 'on' ? ' on' : ' bad')} role="status"><i />{st.s === 'on' ? `Connected${st.call ? ` to ${st.call}` : ''}${st.by === 'relay' ? ' through the relay' : ''}${st.ms !== undefined ? `, ${st.ms} ms there and back` : ''}` : st.why ?? 'Connecting'}</span></h3>
-    {st.s === 'on' && !st.send && <p>You can listen and tune. To transmit, allow it on the station: Remote station, Radio is here.</p>}
+    {st.s === 'on' && st.crowd && (listens(st.crowd) ? <p>{st.crowd.list.find(x => x.id === st.crowd!.op)?.name} is operating and you listen in. The bar at the top of the window asks for control.</p> : st.crowd.op === st.crowd.me && <div className="row wrap"><span>You have control.</span><button className="b" onClick={() => turn({ do: 'free' })}>Just listen in</button></div>)}
+    {st.s === 'on' && !st.send && <p>You can listen and tune. {st.owner === false ? 'The owner of the station decides who may transmit.' : 'To transmit, allow it on the station: Remote station, Radio is here.'}</p>}
     {st.s !== 'on' && !st.busy && <p className="dim">{f.relay || own ? 'HamDesk has to be running on the radio computer.' : 'The code you used has no relay in it. Set one on the radio computer, then copy the code again.'}</p>}
     <div className="row wrap">{st.busy && <button className="b main" onClick={() => { rpc.farTake().catch(fail) }}>Take over from {st.busy}</button>}<button className="b" onClick={() => set(dropFar)}>Disconnect and use my own radio</button></div>
     <h3>Talking</h3>
@@ -62,7 +64,7 @@ function Away({ s, set }: { s: Settings; set: Set2 }) {
     <p>Lets HamDesk on another computer use this radio, rotor and sound. The other one does the heavy work.</p>
     <Chk l="Let another computer use this radio" v={h.on} set={v => set(x => { x.host.on = v })} />
     {h.on && <>
-      <span className={'lamp' + (st.why ? ' bad' : st.guest ? ' on' : '')} role="status"><i />{st.why ?? (st.guest ? `${st.guest} is connected` : 'Waiting for the other computer')}</span>
+      <span className={'lamp' + (st.why ? ' bad' : st.guest || st.also?.length ? ' on' : '')} role="status"><i />{st.why ?? (st.guest ? `${st.guest} is operating${st.also?.length ? `, ${names(st.also)} listening in` : ''}` : st.also?.length ? `${names(st.also)} listening in` : 'Waiting for the other computer')}</span>
       <Chk l="It may transmit" v={h.send} set={v => set(x => { x.host.send = v })} />
       <p className="dim">Sending stops within a second when the link drops, and after {s.talk.limit} seconds in any case.</p>
       <div className="form"><Fld l="Station code" w2 hint="For your own computers only, it works like a password. Friends get their own code on the tab Who can use it."><input readOnly value={h.key ? code : ''} onFocus={e => e.target.select()} /></Fld>
@@ -81,7 +83,7 @@ export function Guest({ show }: { show: () => void }) {
   const row = (l: string, v: string) => <div><dt>{l}</dt><dd>{v}</dd></div>
   return <main className="guest"><h2>{h.guest} is using this station</h2>
     <p className={'gs-tx' + (tx ? ' live' : '')} role="status">{tx ? 'Transmitting' : 'Receiving'}</p>
-    <dl>{row('Radio', r?.connected ? `${r.name}, ${r.mode}` : r?.error ?? 'Not connected')}{rot && row('Rotor', rot.online ? `${Math.round(rot.az)} degrees` : 'Not answering')}{row('Since', new Date(h.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</dl>
-    <div className="row wrap">{tx && <button className="b bad" onClick={() => { rpc.stop() }}>Stop sending</button>}<button className="b" onClick={show}>Show the whole window</button>{pal && <button className="b" onClick={() => { rpc.pals({ do: 'may', id: pal, may: 'off' }).then(() => toast(`${h.guest} has no access now. Settings, Remote station, Who can use it turns it back on.`)).catch(fail) }}>End their access</button>}<button className="b" onClick={() => { setCfg(x => { x.host.on = false }); toast('Turned off. Settings, Remote station turns it back on.') }}>{pal ? 'Turn the station off' : 'Disconnect it'}</button></div>
+    <dl>{row('Radio', r?.connected ? `${r.name}, ${r.mode}` : r?.error ?? 'Not connected')}{rot && row('Rotor', rot.online ? `${Math.round(rot.az)} degrees` : 'Not answering')}{!!h.also?.length && row('Listening', names(h.also))}{row('Since', new Date(h.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</dl>
+    <div className="row wrap">{tx && <button className="b bad" onClick={() => { rpc.stop() }}>Stop sending</button>}<button className="b" onClick={show}>Show the whole window</button>{pal && <button className="b" onClick={() => { rpc.pals({ do: 'may', id: pal, may: 'off' }).then(() => toast(`${h.guest} has no access now. Settings, Remote station, Who can use it turns it back on.`)).catch(fail) }}>End their access</button>}<button className="b" onClick={() => { setCfg(x => { x.host.on = false }); toast('Turned off. Settings, Remote station turns it back on.') }}>{pal || h.also?.length ? 'Turn the station off' : 'Disconnect it'}</button></div>
     <p className="dim">Panels and the noise canceller rest here while the other computer does the work.</p></main>
 }

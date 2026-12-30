@@ -39,7 +39,7 @@ import { isOwn, RelayPost, ticket } from './relay.ts'
 import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
 import { Paddle, canPaddle } from './paddle.ts'
 import { PaddleBox, oldPageOff, type BoxOpts } from './paddlebox.ts'
-import { RX, fitFar, makeCode, type Pal, type PalAsk, type PalList, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
+import { RX, fitFar, makeCode, type Pal, type PalAsk, type TurnAsk, type PalList, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
 import { Callbook, type Seal } from './callbook.ts'
 import type { StartTimes } from '../core/start.ts'
@@ -133,7 +133,7 @@ export class Hub {
     this.applyAll()
     this.timers.push(setInterval(() => this.spots.sweep(this.set.filter.minutes), 20000))
     this.timers.push(setInterval(() => this.radioUdp(true), 10000))
-    this.timers.push(setInterval(() => { this.netState(); this.palTidy() }, 2000))
+    this.timers.push(setInterval(() => { this.netState(); if (!this.hostState.pal) this.palTidy(false) }, 2000))
     this.timers.push(setInterval(() => this.boxHint(), 10000))
     this.timers.push(setInterval(() => this.scoreTick(), 15000))
     this.timers.push(setInterval(() => this.autoBackup(), 30 * 60000))
@@ -206,7 +206,7 @@ export class Hub {
     return new AutoBand(r, {
       set: () => this.set.auto,
       part: hz => { const d = this.eng?.def; return partOf(hz, this.set.plan, d?.modes, d?.digi ?? (!d || d.kind === 'general' ? undefined : 'RTTY')) },
-      busy: () => r.still || r.s.ptt || this.txNow[nr - 1] || this.talking === nr || !!this.host?.guest || this.sdr.hooking || this.farHook,
+      busy: () => r.still || r.s.ptt || this.txNow[nr - 1] || this.talking === nr || !!this.host?.guest || this.sdr.hooking || this.farHook || (!!this.far?.up && !this.far.hands),
       mode: m => this.putMode(nr, m), tell: () => this.emit('radio', r.s),
     })
   }
@@ -371,6 +371,8 @@ export class Hub {
   // ---- transmit
   private mark(nr: number, on: boolean, text = '') { if (on) this.seeks[nr - 1]?.stop('Stopped, the radio is sending'); this.txNow[nr - 1] = on; this.emit('tx', { nr, on, text }); this.netState() }
   private gate(nr: number, mode: string): string | null {
+    const no = this.far?.no()
+    if (no) return no
     if (this.sdr.hooking) return HOOKING
     const r = this.radios()[nr - 1], b = bandOf(r.vfo === 'A' ? r.freqA : r.freqB)
     const p = this.net?.clash(this.set.net.block, b, group(mode))
@@ -472,12 +474,13 @@ export class Hub {
       save([...h.pals, { id: randomBytes(9).toString('base64url'), name, key: randomBytes(18).toString('base64url'), may: 'listen' }])
     } else if (q.do === 'may') { one(q.id); if (!['off', 'listen', 'send'].includes(q.may)) throw new Error('No such choice'); save(h.pals.map(p => (p.id === q.id ? { ...p, may: q.may } : p))) }
     else if (q.do === 'drop') { one(q.id); save(h.pals.filter(p => p.id !== q.id)) }
+    else if (q.do === 'idle') { const m = Math.round(Number(q.min)); if (!(m >= 0 && m <= 240)) throw new Error('No such choice'); this.api.setSettings({ ...structuredClone(this.set), host: { ...h, idle: m } }) }
     else if (q.do === 'code') {
       const p = one(q.id)
       if (!h.relay || !h.pass) throw new Error('Set up the relay first, friends can only get here through it')
       code = makeCode(h.port, p.key, h.relay, ticket(h.pass, p.id))
     }
-    return { list: this.set.host.pals.map(p => ({ id: p.id, name: p.name, may: p.may, on: this.hostState.pal === p.id, seen: this.seenPals[p.id] })), relay: !!(h.relay && h.pass), old: !!this.hostState.relay?.old, send: h.send, code }
+    return { list: this.set.host.pals.map(p => ({ id: p.id, name: p.name, may: p.may, on: this.hostState.pal === p.id, here: this.host?.has(p.id), seen: this.seenPals[p.id] })), relay: !!(h.relay && h.pass), old: !!this.hostState.relay?.old, solo: !!this.hostState.relay?.solo, idle: h.idle, send: h.send, code }
   }
   private snap(pal?: Pal): Snap {
     const n = this.set.so === 'SO2R' ? 2 : 1, s = this.set
@@ -491,17 +494,18 @@ export class Hub {
     this.seenPals = this.store.get<Record<string, number>>('palSeen') ?? {}
     this.host?.close(); this.host = null; this.post?.close(); this.post = null
     const h = this.set.host
-    this.tellHost({ on: h.on, up: false, guest: '', since: 0, why: undefined, relay: undefined })
+    this.tellHost({ on: h.on, up: false, guest: '', also: undefined, pal: undefined, since: 0, why: undefined, relay: undefined })
     if (!h.on || this.set.far.on) return
     if (!h.key) { this.set = { ...this.set, host: { ...h, key: randomBytes(18).toString('base64url') } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
     const a = this.api, sends = (nr: number, id: string) => { const why = (this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && this.host?.may(); if (why) throw new Error(why); if (this.host?.pal) this.palCtl(nr, id) }
     // a library runs as a program, so nobody gets to load one from their own computer over the link
     const farCfg = (p?: Partial<SdrCfg>) => { if (/^\s*[\\/]{2}/.test(String(p?.dir ?? ''))) throw new Error('Pick a folder on the station computer itself'); return a.sdrCfg(p) }
     // friends change the rest, but not what this computer loads or which address it calls
-    const sdrFor = (c: SdrCfg): SdrCfg => (this.host?.pal ? { ...c, dir: '', host: '', port: 0 } : c)
+    const sdrFor = (c: SdrCfg, pal?: Pal): SdrCfg => (pal ? { ...c, dir: '', host: '', port: 0 } : c)
     const palCfg = async (p?: Partial<SdrCfg>) => {
-      if (!this.host?.pal || !p) return sdrFor(await farCfg(p))
-      return sdrFor(await a.sdrCfg(Object.fromEntries(Object.entries(p).filter(([k]) => k in this.set.sdr && !['dir', 'host', 'port'].includes(k)))))
+      const pal = this.host?.asker
+      if (!pal || !p) return sdrFor(await farCfg(p), pal)
+      return sdrFor(await a.sdrCfg(Object.fromEntries(Object.entries(p).filter(([k]) => k in this.set.sdr && !['dir', 'host', 'port'].includes(k)))), pal)
     }
     this.host = new Host(h.port, this.set.host.key, h.pals, {
       version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q) },
@@ -519,13 +523,13 @@ export class Hub {
       },
       ptt: (nr, on) => this.ptt(nr, on, on ? 'Remote' : ''), busy: nr => this.txNow[nr - 1], stop: nr => this.stopTx(nr),
       play: (nr, d) => this.emit('mic', { nr, digi: group(this.radios()[nr - 1].mode) === 'DG', d: d?.toString('base64') }), state: x => {
-        const id = x.pal ?? this.hostState.pal
-        if ('guest' in x && id) { this.seenPals[id] = Date.now(); this.store.set('palSeen', this.seenPals) }
+        const was = this.hostState.pal
         this.tellHost(x)
-        if ('guest' in x) this.palTidy()
+        if ('guest' in x && (was !== x.pal || !x.guest)) this.palTidy(!!x.pal)
       },
+      seen: id => { this.seenPals[id] = Date.now(); this.store.set('palSeen', this.seenPals) }, idle: () => this.set.host.idle, sdr: () => this.sdr.s,
       calls: {
-        freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, sdrWatch: a.sdrWatch, sdrCfg: palCfg, sdrLook: a.sdrLook, sdrFind: a.sdrFind, sdrHook: a.sdrHook, sdrLine: async (hz: number) => sdrFor(await a.sdrLine(hz)), hush: a.hush, power: a.power, watch: a.watch,
+        freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, sdrWatch: a.sdrWatch, sdrCfg: palCfg, sdrLook: a.sdrLook, sdrFind: a.sdrFind, sdrHook: a.sdrHook, sdrLine: async (hz: number) => { const pal = this.host?.asker; return sdrFor(await a.sdrLine(hz), pal) }, hush: a.hush, power: a.power, watch: a.watch,
         ctl: (nr: number, id: string, v: number) => { sends(nr, id); return a.ctl(nr, id, v) }, ctlDo: (nr: number, id: string) => { sends(nr, id); return a.ctlDo(nr, id) },
         seek: a.seek, seekStop: a.seekStop, memRead: a.memRead, memWrite: a.memWrite, memRecall: a.memRecall, menuRead: a.menuRead, menuWrite: a.menuWrite, rotorAct: a.rotorAct, speed: a.speed, tuneCw: a.tuneCw,
         cw: (nr: number, t: string, wpm: number) => { if (wpm >= 5 && wpm <= 60) a.speed(nr, wpm); return this.cw(nr, String(t).slice(0, 400)) },
@@ -545,8 +549,10 @@ export class Hub {
     if (id === 'vox' && !this.palVox.includes(nr)) { this.palVox.push(nr); this.store.set('palVox', this.palVox) }
   }
   /** VOX goes off once the friend is gone. Nobody is at the radio, and it could go on sending by itself. */
-  private palTidy() {
-    if (!this.palVox.length || this.hostState.pal) return
+  private palTidy(next: boolean) {
+    // a friend who gets the radio does not get a live VOX with it either
+    if (next) this.rigs.forEach((r, i) => { if (r?.vals.vox && !this.palVox.includes(i + 1)) this.palVox.push(i + 1) })
+    if (!this.palVox.length) return
     const left = this.palVox.filter(nr => { const r = this.rigs[nr - 1]; if (!r?.s.connected) return true; try { r.setCtl('vox', 0); return false } catch { return true } })
     if (left.length !== this.palVox.length) { this.palVox = left; this.store.set('palVox', left) }
   }
@@ -561,25 +567,28 @@ export class Hub {
   private farRig(nr: number, c: RigCfg, f: Far) { const r = new FarRig(nr, c, f); r.onNo = w => this.farNo(nr, w); return r }
   private farKeyer(nr: number, f: Far) { const k = new FarKeyer(this.set.keyers[nr - 1], nr, f); k.onNo = w => this.farNo(nr, w); return k }
   private farNo(nr: number, why: string) { if (this.txNow[nr - 1]) { this.emit('hush', { nr }); this.stopTx(nr) } if (why) this.alert('warn', why) }
+  private meId = randomBytes(6).toString('base64url')
   private applyFar() {
     this.far?.close(); this.far = null
     const c = this.set.far
     if (!c.on || !c.key) { this.emit('far', { s: 'off' }); return }
-    const f = this.far = new Far({ relay: c.relay && c.pass ? { at: c.relay, pass: c.pass } : undefined, hosts: c.relay && c.pass && isOwn(c.host || '127.0.0.1') ? [] : [c.host || '127.0.0.1'], port: c.port, key: c.key, name: this.name, version: this.version, pal: id => (this.store.get<{ id: string; name: string }[]>('pals') ?? []).find(p => p.id === id)?.name ?? '' })
-    let was: FarState['s'] = 'wait'
+    const f = this.far = new Far({ relay: c.relay && c.pass ? { at: c.relay, pass: c.pass } : undefined, hosts: c.relay && c.pass && isOwn(c.host || '127.0.0.1') ? [] : [c.host || '127.0.0.1'], port: c.port, key: c.key, me: this.meId, name: this.name, version: this.version, pal: id => (this.store.get<{ id: string; name: string }[]>('pals') ?? []).find(p => p.id === id)?.name ?? '' })
+    let was: FarState['s'] = 'wait', had = false
     f.on('state', s => {
       this.emit('far', s); this.boxAim()
       if (was === 'on' && s.s !== 'on') for (const nr of [1, 2]) this.farNo(nr, '')
-      was = s.s
+      // someone else got the radio in the middle of an over
+      else if (had && !f.hands) for (const nr of [1, 2]) this.farNo(nr, '')
+      was = s.s; had = f.hands
     })
     f.on('snap', x => { if (x.pals) this.store.set('pals', x.pals); const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s) })
-    f.on('halt', (nr, why) => this.farNo(nr, why)); f.on('why', w => this.alert('warn', w))
+    f.on('halt', (nr, why) => this.farNo(nr, why)); f.on('why', w => this.alert('warn', w)); f.on('say', w => this.alert('info', w))
     f.on('rx', d => this.toWindow(d))
     f.on('ev', (k, v) => {
       if (k === 'seek') this.emit('seek', v as Events['seek'])
       else if (k === 'sdr') this.emit('sdr', v as Events['sdr'])
       else if (k === 'sdrState') { this.farHook = !!(v as SdrState).hook; this.emit('sdrState', v as Events['sdrState']) }
-      else if (k === 'tx') { const t = v as Events['tx']; if (!this.txNow[t.nr - 1] && (!t.on || t.text === 'Paddle')) this.emit('tx', t) }
+      else if (k === 'tx' && f.hands) { const t = v as Events['tx']; if (!this.txNow[t.nr - 1] && (!t.on || t.text === 'Paddle')) this.emit('tx', t) }
     })
   }
 
@@ -632,7 +641,7 @@ export class Hub {
     b.on('el', e => { try { this.padEl(this.ui.active, e) } catch (x) { if (Date.now() - this.boxSaid > 4000) { this.boxSaid = Date.now(); this.alert('warn', (x as Error).message) } } })
   }
   /** The paddle is only ours while it can reach a radio. Otherwise the keyer types, so keying through a remote desktop still works. */
-  private boxAim() { this.box?.take(this.set.paddle.practice || this.set.paddle.use && !this.host?.guest && (this.set.far.on ? !!this.far?.up && !!this.far.s.send : canPaddle(this.keyers[0]))) }
+  private boxAim() { this.box?.take(this.set.paddle.practice || this.set.paddle.use && !this.host?.guest && (this.set.far.on ? !!this.far?.up && !!this.far.s.send && !this.far.no() : canPaddle(this.keyers[0]))) }
   private boxSpeed() { if (this.set.paddle.sync && this.box?.s.s === 'on' && this.wpm >= 5 && this.wpm <= 50 && this.box.s.v.W !== this.wpm) this.box.set('W', this.wpm, false) }
   private padEl(nr: number, e: El) { if (!this.set.paddle.practice && !this.host?.guest) this.paddle(nr, e, this.set.far.on ? this.set.far.buffer : 40) }
   private paddles: (Paddle | null)[] = [null, null]
@@ -846,6 +855,7 @@ export class Hub {
     /** friends of the station, ours or the one we are connected to */
     pals: (q: PalAsk): Promise<PalList> => (this.set.far.on ? this.far?.call<PalList>('pals', [q]) ?? Promise.reject(new Error('Not connected to the station')) : Promise.resolve().then(() => this.pals(q))),
     farTake: () => this.far?.takeOver(),
+    farTurn: (q: TurnAsk): Promise<void> => this.atFar<void>('turn', [q]),
 
     newLog: (l: { contest: string; name: string; start: number; cat: LogInfo['cat']; exS: string; ops: string; soapbox: string; opts?: LogInfo['opts']; callHistory?: string }) => {
       const x = blankLog({ ...l, id: randomUUID(), upd: Date.now(), created: Date.now() })

@@ -25,12 +25,22 @@ export interface Snap {
   radios: RadioState[]; panels: PanelState[]
   rotors: { c: RotorCfg; s: RotorState; lines: RotorLine[] }[]
 }
-export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; ms?: number; call?: string; send?: boolean; by?: 'direct' | 'relay'; owner?: boolean; /** friend who is on right now, so we did not push in */ busy?: string }
-export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string; /** id of the friend who is on */ pal?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string; /** it is from before friends */ old?: boolean } }
+/** Everyone at the station right now. op is the one who operates, 0 when nobody does. Numbers are only for this visit. */
+export interface Crowd {
+  me: number; op: number
+  /** the radio is sending */
+  tx: boolean
+  /** the one operating did nothing for a while and is about to lose the radio */
+  soon: boolean
+  list: { id: number; name: string; /** the owner's own computer */ owner: boolean; /** would like to operate */ asks: boolean }[]
+}
+export type TurnAsk = { do: 'ask' | 'cancel' | 'take' | 'free' | 'stay' } | { do: 'give' | 'no'; id: number }
+export interface FarState { crowd?: Crowd; s: 'off' | 'wait' | 'on' | 'no'; why?: string; ms?: number; call?: string; send?: boolean; by?: 'direct' | 'relay'; owner?: boolean; /** friend who is on right now, so we did not push in */ busy?: string }
+export interface HostState { on: boolean; up: boolean; /** who operates from away */ guest: string; /** who only listens in */ also?: string[]; since: number; why?: string; /** id of the friend who is on */ pal?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string; /** it is from before friends */ old?: boolean; /** it is from before listening in */ solo?: boolean } }
 /** A friend with a code of their own. */
 export interface Pal { id: string; name: string; key: string; may: 'off' | 'listen' | 'send' }
-export interface PalList { list: { id: string; name: string; may: Pal['may']; on: boolean; /** last time here */ seen?: number }[]; relay: boolean; old: boolean; send: boolean; code?: string }
-export type PalAsk = { do: 'list' } | { do: 'add'; name: string } | { do: 'may'; id: string; may: Pal['may'] } | { do: 'code' | 'drop'; id: string }
+export interface PalList { list: { id: string; name: string; may: Pal['may']; on: boolean; /** listening in */ here?: boolean; /** last time here */ seen?: number }[]; relay: boolean; old: boolean; solo?: boolean; /** minutes without doing anything until the radio is free again, 0 is never */ idle?: number; send: boolean; code?: string }
+export type PalAsk = { do: 'list' } | { do: 'add'; name: string } | { do: 'may'; id: string; may: Pal['may'] } | { do: 'code' | 'drop'; id: string } | { do: 'idle'; min: number }
 
 export const makeCode = (port: number, key: string, relay = '', pass = '') => `hamdesk-${port}-${key}${relay && pass ? `@${relay}/${pass}` : ''}`
 /** The line a relay prints when it is set up: address/pass. */

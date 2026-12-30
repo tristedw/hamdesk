@@ -24,6 +24,7 @@ import { CwRead } from './panels/CwRead.tsx'
 import * as Q from './panels/more.tsx'
 import { Dialogs } from './dialogs.tsx'
 import { PowerKey } from './power.tsx'
+import { Crew, listens, names } from './crew.tsx'
 import { Guest } from './farset.tsx'
 import { Sounds } from './sounds.tsx'
 import { onPaddle, paddleOff } from './actions.ts'
@@ -64,11 +65,11 @@ export function App() {
   // someone who only uses a station somewhere else has nothing to set up
   useEffect(() => { if (ready && !done && !get().set.far.on && !get().dlg) dlg('setup') }, [ready, done])
   useUpdateNews()
-  const guest = useS(s => s.host.guest), [all, setAll] = useState(false)
+  const away = useS(s => s.set.far.on), guest = useS(s => s.host.guest), [all, setAll] = useState(false)
   useEffect(() => setAll(false), [guest])
   if (!ready) return <div className="void" style={{ paddingTop: '40vh', maxWidth: 'none' }}>{up ? 'Opening your logs' : 'Starting'}</div>
   return <div className={'app side-' + look.side}>
-    <Top />{look.side !== 'off' && <Side />}<div className="work">{look.dial !== 'off' && <Dials />}<Sounds />
+    <Top />{look.side !== 'off' && <Side />}<div className="work">{away && <Crew />}{look.dial !== 'off' && <Dials />}<Sounds />
     {guest && !all ? <Guest show={() => setAll(true)} /> : <div className="dock"><DockviewReact className="dv" components={comps} defaultTabComponent={Tab} onReady={e => panels.bind(e.api)} /></div>}</div>
     <Dialogs /><Menu /><Toasts />
     {!up && <div className="offline" role="alert">Lost touch with the logger. Trying again.</div>}
@@ -91,9 +92,9 @@ function Top() {
       {set.rigs[0].kind === 'none' && <Lamp on={false} l="No radio" t="Set up a radio" go={() => dlg('settings', 'radio')} />}
       {set.rotors.map(c => c.kind !== 'none' && <Lamp key={c.id} on={rot[c.id] !== undefined} bad={rot[c.id] === undefined} l={`${c.name} ${rot[c.id] === undefined ? '' : pad3(rot[c.id])}`} t={rot[c.id] === undefined ? `${c.name} is not answering` : `${c.name} points at ${rot[c.id]}`} go={() => panels.open('rotor')} />)}
       {set.clusters.some(c => c.on) && <Lamp on={nodes.some(n => n.up)} bad={!nodes.some(n => n.up)} l="Cluster" t={nodes.map(n => `${n.name}: ${n.up ? 'connected' : n.error || 'trying'}`).join('\n')} go={() => panels.open('cluster')} />}
-      {set.far.on && <Lamp on={far.s === 'on'} bad={far.s !== 'on'} l={far.s === 'on' && far.ms !== undefined ? `Station ${far.ms} ms` : 'Station'} t={far.s === 'on' ? 'Connected to the station' : far.why ?? 'Connecting to the station'} go={() => dlg('settings', 'remote')} />}
+      {set.far.on && <Lamp on={far.s === 'on'} bad={far.s !== 'on'} l={far.s === 'on' && listens(far.crowd) ? 'Listening in' : far.s === 'on' && far.ms !== undefined ? `Station ${far.ms} ms` : 'Station'} t={far.s === 'on' ? `Connected to the station${far.ms !== undefined ? `, ${far.ms} ms there and back` : ''}` : far.why ?? 'Connecting to the station'} go={() => dlg('settings', 'remote')} />}
       {set.paddle.on && <Lamp on={pad.s === 'on'} bad={pad.s !== 'on'} l="Paddle" t={pad.s !== 'on' ? pad.why ?? 'Looking for the keyer' : set.paddle.practice ? 'Practice, the paddle only makes the tone' : pad.takes ? 'The paddle keys the radio' : pad.v.K ? 'The keyer is connected, its paddle types over USB' : 'The keyer is connected, its paddle keys nothing'} go={() => dlg('settings', 'paddle')} />}
-      {set.host.on && <Lamp on={!!host.guest} bad={!host.up} l={host.guest ? 'In use from away' : 'Station open'} t={host.guest ? `${host.guest} is using this radio` : host.why ?? 'Waiting for the other computer'} go={() => dlg('settings', 'remote/Radio is here')} />}
+      {set.host.on && <Lamp on={!!host.guest || !!host.also?.length} bad={!host.up} l={host.guest ? 'In use from away' : host.also?.length ? `${host.also.length} listening in` : 'Station open'} t={host.guest ? `${host.guest} is using this radio` : host.also?.length ? `${names(host.also)} at the station` : host.why ?? 'Waiting for the other computer'} go={() => dlg('settings', 'remote/Radio is here')} />}
       {set.net.on && <Lamp on={peers.some(p => p.up)} l={`Team ${peers.filter(p => p.up).length}`} t="Other stations" go={() => panels.open('team')} />}
       {set.wsjt.on && <Lamp on={Object.values(ws).some(w => now - w.at < 60000)} l="WSJT-X" t="WSJT-X link" go={() => panels.open('wsjt')} />}
       {set.score.on && <Lamp on={!!ls?.ok} bad={ls ? !ls.ok : false} l="Score post" t={ls?.text ?? 'Nothing posted yet'} go={() => dlg('settings', 'share')} />}

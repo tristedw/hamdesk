@@ -1,0 +1,3 @@
+.crew { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--mark, transparent); }
+.crew b { font-weight: 500; } .crew span { color: var(--dim); } .crew .b:first-of-type { margin-left: auto; }
+.crew.now { --mark: var(--lamp); } .crew.air { --mark: #e0452f; }

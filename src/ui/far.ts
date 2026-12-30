@@ -108,7 +108,7 @@ async function capture(dev: string | null) {
 function sync() {
   const s = get()
   if (!s.ready) return
-  capture(s.host.guest ? s.set.host.in || s.set.audio.recIn : null)
+  capture(s.host.guest || s.host.also?.length ? s.set.host.in || s.set.audio.recIn : null)
   const f = s.set.far, now = f.on && s.tx.nr > 0 && s.tx.text === 'Talking'
   if (now !== talk) { talk = now; clearTimeout(idle); if (!now && !f.ready) idle = setTimeout(closeMic, 20000) }
   // open before you talk too, so the meter shows your level without sending
@@ -122,11 +122,15 @@ export function farStart() {
     const x = re.push(toFloat(new Int16Array(d.slice(2))))
     speaker().then(k => k.node.port.postMessage(x, [x.buffer])).catch(() => {})
   })
-  on('far', x => { if (x.s !== 'on') re = new Resample(RATE, 48000) })
+  on('far', x => {
+    if (x.s !== 'on') re = new Resample(RATE, 48000)
+    // the station sends us no sound while somebody else sends, that is not a hole
+    else if (x.crowd?.tx && x.crowd.op !== x.crowd.me) rx?.then(k => k.node.port.postMessage('rest')).catch(() => {})
+  })
   let last = ''
   useS.subscribe((a, b) => {
     if (a.ready === b.ready && a.set === b.set && a.host === b.host && a.far === b.far && a.tx === b.tx) return
-    const k = JSON.stringify([a.ready, a.host.guest, a.set.host.in, a.set.audio.recIn, a.set.far, a.far.s, a.far.send, a.tx])
+    const k = JSON.stringify([a.ready, a.host.guest, !!a.host.also?.length, a.set.host.in, a.set.audio.recIn, a.set.far, a.far.s, a.far.send, a.tx])
     if (k !== last) { last = k; sync() }
   })
   sync()

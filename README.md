@@ -298,11 +298,21 @@ the SDR's settings too, and what they change stays that way. The SDR's address a
 folder, your codes, the relay and who can use it stay with you. Only VOX goes off when they leave.
 **Off** cuts one person off at once, the others keep their codes.
 
-One person can be on at a time. Friends can't push you off, and when one of them is on you
-can press **Take over**. Never give anyone your own station code.
+One person has control, the others listen in: they hear what the radio hears and see the dial,
+the meters and the waterfall. While the radio sends they see who it is. A bar at the top of
+the window says who is there:
 
-If your relay is from before 0.7.16, download the source code again, run
-`node deploy.mjs same` in its `relay` folder and paste your relay line. The line stays the same.
+- **Ask for control** asks the one operating, who can press **Hand over** or **Not now**
+- **Take control** is for you, and for anyone when nobody is operating
+- **Just listen in** gives control away and stays connected
+
+Someone who does nothing for 10 minutes gives way when others are there. Change that under
+**Control goes free after doing nothing for**. Up to six friends fit at the same time.
+Never give anyone your own station code.
+
+If the page says your relay is too old for friends or for listening in, download the source code again, run
+`node deploy.mjs same` in its `relay` folder and paste your relay line. The line and
+your friends' codes stay the same.
 
 ### Set up a relay
 

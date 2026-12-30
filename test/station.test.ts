@@ -10,7 +10,7 @@ import { relayWhy, ticket } from '../src/server/relay.ts'
 import { proof } from '../src/server/host.ts'
 import { Paddle } from '../src/server/paddle.ts'
 import { keyerCfg, rigCfg, type Settings } from '../src/core/settings.ts'
-import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, echoMs, makeCode, readCode, readRelay, useFar, type El } from '../src/core/station.ts'
+import { BoxReader, Fist, PaddleKeys, Strokes, PROTO, RX, STATION, TX, dropFar, echoMs, makeCode, readCode, readRelay, useFar, type El, type TurnAsk } from '../src/core/station.ts'
 import { BLOCK, Even, toInt } from '../src/core/voice.ts'
 import type { Rig } from '../src/server/rigs.ts'
 import { canWire, wire } from './fake/wire.ts'
@@ -36,7 +36,7 @@ const start = async (o: (s: Settings) => void = () => {}) => {
   return { r, h: r.hub, seen, rig: () => (r.hub.rigs[0] as Rig), last: (k: string) => seen.filter(x => x[0] === k).at(-1)?.[1] as unknown as Record<string, unknown>, set: (f: (s: Settings) => void) => { const n = structuredClone(r.hub.set); f(n); r.hub.api.setSettings(n) } }
 }
 const station = async (o: { send?: boolean; on?: (s: Settings) => void } = {}) => {
-  const p = ++port, x = await start(s => { s.station.call = 'VE7TXK'; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.audio.voiceOut = ['radio', '']; s.audio.digiOut = ['radio', '']; s.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }]; s.host = { on: true, port: p, key: '', send: o.send ?? true, in: '', relay: '', pass: '', pals: [] }; o.on?.(s) })
+  const p = ++port, x = await start(s => { s.station.call = 'VE7TXK'; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.audio.voiceOut = ['radio', '']; s.audio.digiOut = ['radio', '']; s.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }]; s.host = { on: true, port: p, key: '', send: o.send ?? true, in: '', relay: '', pass: '', pals: [], idle: 0 }; o.on?.(s) })
   await wait(() => x.h.host?.up)
   return { ...x, p, key: x.h.set.host.key }
 }
@@ -477,18 +477,66 @@ describe('friends', () => {
     await why(m, 'ended your access'); const n = await come(b.code); await up(n); await nap(2500); expect(n.h.far!.up).toBe(true)
     await s.h.api.pals({ do: 'drop', id: b.id }); await wait(() => !n.h.far!.up); await why(n, 'ended your access'); expect((await s.h.api.pals({ do: 'list' })).list.map(p => p.name)).toEqual(['A'])
   }, 30000)
-  it('never push the owner off, and wait for each other', async () => {
-    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'VE7ABC'), b = await add(s, 'B'), me = await via(at, s.key); await up(me)
-    const m = await come(a.code); await why(m, 'Someone is using'); expect(me.h.far!.up).toBe(true); expect(m.h.far!.s.busy).toBeUndefined()
-    await wait(() => me.seen.some(e => e[0] === 'alert' && JSON.stringify(e[1]).includes('VE7ABC would like')))
-    // the owner sees everyone from there and can change it, and stays connected
-    expect(await me.h.api.pals({ do: 'list' })).toMatchObject({ relay: true, old: false, list: [{ name: 'VE7ABC', on: false }, { name: 'B' }] })
-    await me.h.api.pals({ do: 'add', name: 'C' }); expect(readCode((await me.h.api.pals({ do: 'code', id: a.id })).code!)).toEqual(a.code); await nap(300); expect(me.h.far!.up).toBe(true)
-    me.set(dropFar); await wait(() => !s.last('host').guest); m.h.far!.takeOver(); await up(m)
-    const n = await come(b.code); await why(n, 'Someone is using'); expect(m.h.far!.up).toBe(true); n.set(dropFar)
-    // back again: told who is on, and in charge when wanted
-    const you = await via(at, s.key); await up(you).catch(() => {}); expect(you.h.far!.up).toBe(false); expect(you.h.far!.s.busy).toBe('a friend'); expect(m.h.far!.up).toBe(true)
-    you.h.api.farTake(); await up(you); await wait(() => !m.h.far!.up); await nap(2500); expect(you.h.far!.up).toBe(true); expect((await you.h.api.pals({ do: 'list' })).list[0].seen).toBeGreaterThan(Date.now() - 60000)
+  const role = (m: Awaited<ReturnType<typeof start>>) => { const c = m.h.far?.s.crowd; return !m.h.far?.up || !c ? 'out' : c.op === c.me ? 'on' : c.op ? 'listens' : 'free' }
+  const is = (m: Awaited<ReturnType<typeof start>>, r: string, ms = 9000) => wait(() => role(m) === r, ms), turn = (m: Awaited<ReturnType<typeof start>>, q: TurnAsk) => m.h.api.farTurn(q)
+  const idOf = (m: Awaited<ReturnType<typeof start>>, name: string) => m.h.far!.s.crowd!.list.find(x => x.name === name)!.id
+  const said = (m: Awaited<ReturnType<typeof start>>, t: string) => wait(() => m.seen.some(e => e[0] === 'alert' && JSON.stringify(e[1]).includes(t)))
+  it('listen in while someone operates, and can not touch anything', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A', 'send'), b = await add(s, 'B', 'send'), me = await via(at, s.key); await is(me, 'on')
+    const m = await come(a.code), n = await come(b.code); await is(m, 'listens'); await is(n, 'listens')
+    expect(s.last('host')).toMatchObject({ also: ['A', 'B'] }); expect(m.h.far!.s.crowd!.list.map(x => x.name)).toEqual(['The owner', 'A', 'B'])
+    // they see and hear it all
+    const got: Buffer[] = [], own: Buffer[] = []; m.h.toWindow = d => got.push(d); me.h.toWindow = d => own.push(d)
+    await wait(() => m.rig()?.s.connected); me.h.api.freq(1, 'A', 14200000); me.h.api.mode(1, 'USB'); await wait(() => m.rig().s.freqA === 14200000 && m.rig().s.mode === 'USB' && n.rig().s.freqA === 14200000)
+    const hear = () => s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640, 7)])); hear(); await wait(() => got.length && own.length)
+    // but change nothing, not even when their HamDesk asks past its own window
+    m.h.api.freq(1, 'A', 7100000); await said(m, 'is operating'); for (const c of [['freq', 1, 'A', 7100000], ['ptt', 1, true], ['ctl', 1, 'af', 3], ['rotorAct', 'rx', { t: 'stop' }]]) await expect(m.h.far!.call(c[0] as string, c.slice(1))).rejects.toThrow('is operating')
+    expect((await m.h.api.ptt(1, true, '')).ok).toBe(false); m.h.stopTx(); voice(m); await nap(200); expect(s.rig().s).toMatchObject({ freqA: 14200000, ptt: false }); expect(m.rig().s.freqA).toBe(14200000)
+    // nothing to hear while the radio sends, so they are told who does
+    await me.h.api.ptt(1, true, ''); await wait(() => m.h.far!.s.crowd!.tx); got.length = own.length = 0; hear(); await wait(() => own.length); await nap(150); expect(got.length).toBe(0)
+    m.h.stopTx(); await nap(150); expect(s.rig().s.ptt).toBe(true); await me.h.api.ptt(1, false, ''); await wait(() => !m.h.far!.s.crowd!.tx)
+    m.h.far!.close(); await wait(() => !(s.last('host') as { also: string[] }).also.includes('A')); expect(role(me)).toBe('on')
+  }, 30000)
+  it('ask for the radio and get it, with no new link', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A', 'send'), b = await add(s, 'B'), m = await come(a.code); await is(m, 'on'); const n = await come(b.code); await is(n, 'listens')
+    const w = (n.h.far as unknown as { w: unknown }).w; await expect(turn(n, { do: 'take' })).rejects.toThrow('Ask for control'); await expect(turn(n, { do: 'give', id: idOf(n, 'B') })).rejects.toThrow('Only the one operating')
+    await turn(n, { do: 'ask' }); await wait(() => m.h.far!.s.crowd!.list.find(x => x.name === 'B')!.asks); await turn(m, { do: 'no', id: idOf(m, 'B') }); await said(n, 'A: not now'); await expect(turn(n, { do: 'ask' })).rejects.toThrow('not now')
+    // VOX and an over end with the change
+    await wait(() => m.rig()?.s.connected); m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.mode === 'USB'); await m.h.far!.call('ctl', [1, 'vox', 1]); await wait(() => s.rig().vals.vox === 1); await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt)
+    await turn(m, { do: 'give', id: idOf(m, 'B') }); await is(n, 'on'); await is(m, 'listens'); await wait(() => !s.rig().s.ptt && s.rig().vals.vox === 0 && !m.last('tx').on); expect((n.h.far as unknown as { w: unknown }).w).toBe(w)
+    expect(s.last('host')).toMatchObject({ guest: 'B', pal: b.id, also: ['A'] })
+    // the rules go with the person
+    await n.h.api.ptt(1, true, ''); await nap(200); expect(s.rig().s.ptt).toBe(false); await expect(n.h.far!.call('menuWrite', [1])).rejects.toThrow('only lets you listen'); await n.h.far!.call('ctl', [1, 'af', 44]); await wait(() => s.rig().vals.af === 44)
+    // let go, then whoever touches it first has it
+    await turn(n, { do: 'free' }); await is(m, 'free'); expect(s.last('host').guest).toBe(''); m.h.api.freq(1, 'A', 14250000); await is(m, 'on'); await is(n, 'listens'); await wait(() => s.rig().s.freqA === 14250000)
+  }, 30000)
+  it('the owner can always take it, and see who is there', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'VE7ABC', 'send'), m = await come(a.code); await is(m, 'on'); const me = await via(at, s.key); await is(me, 'listens'); expect(role(m)).toBe('on')
+    expect(await me.h.api.pals({ do: 'list' })).toMatchObject({ relay: true, old: false, solo: false, list: [{ name: 'VE7ABC', on: true, here: true }] })
+    await turn(me, { do: 'take' }); await is(me, 'on'); await is(m, 'listens'); expect((await me.h.api.pals({ do: 'list' })).list[0]).toMatchObject({ on: false, here: true })
+    // a break does not change who has it
+    await expect(turn(m, { do: 'take' })).rejects.toThrow('Ask for control'); (me.h.far as unknown as { w: { terminate: () => void } }).w.terminate(); await wait(() => role(m) === 'free'); await expect(m.h.far!.call('freq', [1, 'A', 7000000])).rejects.toThrow('dropped out'); await is(me, 'on'); expect(role(m)).toBe('listens')
+    ;(m.h.far as unknown as { w: { terminate: () => void } }).w.terminate(); await wait(() => role(m) === 'out'); await is(m, 'listens')
+    // gone for good lets the one waiting in
+    await turn(m, { do: 'ask' }); me.set(dropFar); await is(m, 'on')
+  }, 40000)
+  it('someone who does nothing gives way, but never while sending', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at, x => { x.host.idle = 0.03 }), a = await add(s, 'A', 'send'), b = await add(s, 'B'), m = await come(a.code); await is(m, 'on'); await nap(2500); expect(role(m)).toBe('on')
+    await wait(() => m.rig()?.s.connected); m.h.api.mode(1, 'USB'); await wait(() => m.rig().s.mode === 'USB'); await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt); const n = await come(b.code); await is(n, 'listens'); await turn(n, { do: 'ask' }); await nap(3000); expect(role(m)).toBe('on')
+    await m.h.api.ptt(1, false, ''); await wait(() => m.h.far!.s.crowd!.soon, 4000); await turn(m, { do: 'stay' }); await wait(() => !m.h.far!.s.crowd!.soon); expect(role(m)).toBe('on')
+    await is(n, 'on', 4000); await is(m, 'listens'); await said(m, 'did nothing for a while')
+    s.set(x => { x.host.idle = 0 }); await nap(2500); expect(role(n)).toBe('on')
+  }, 40000)
+  it('a full house costs the relay no more than one', async () => {
+    const r = await meet(); if (!r) return
+    const s = await over(r.at), me = await via(r.at, s.key); await is(me, 'on')
+    const flow = async () => { const t = setInterval(() => s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640, 3)])), 20); open.push(() => clearInterval(t)); await nap(500); const n = r.count(); await nap(3000); clearInterval(t); return r.count() - n }
+    const one = await flow(), l: Awaited<ReturnType<typeof start>>[] = []
+    for (let i = 0; i < 6; i++) { const f = await add(s, `F${i}`), x = await come(f.code); await is(x, 'listens'); l.push(x) }
+    let got = 0; l[5].h.toWindow = () => got++; const all = await flow()
+    // each listener says hello once a second, the sound itself goes up once
+    expect(got).toBeGreaterThan(130); expect(all - one).toBeLessThan(6 * 4 + 12)
+    const g = await add(s, 'G'), x = await come(g.code); await why(x, 'Too many'); const own = await via(r.at, s.key); await is(own, 'listens')
   }, 60000)
   it('can not pose as the station or make up a code', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A'), dial = (pass: string, as: string, more = {}) => new Promise<number>(f => { const w = new WebSocket(`ws://${at}/`, { headers: { authorization: `Bearer ${pass}`, 'x-hamdesk': as, ...more } }); w.on('open', () => { w.close(); f(101) }); w.on('unexpected-response', (_q, x) => f(x.statusCode!)); w.on('error', () => f(0)) })
@@ -502,7 +550,7 @@ describe('friends', () => {
     const r = AT ? null : await relay(++port, PASS, { old: true }); if (!r) return
     open.push(() => r.close()); const s = await over(r.at); await wait(() => (s.last('host') as { relay?: { old?: boolean } }).relay?.old, 7000); expect((await s.h.api.pals({ do: 'list' })).old).toBe(true)
     const a = await add(s, 'A'), me = await start(x => { x.far.port = s.p; x.far.key = s.key; useFar(x) }), pal = () => start(x => { x.far.port = s.p; x.far.key = a.code.key; useFar(x) })
-    await up(me); const p = await pal(); await why(p, 'Someone is using'); expect(me.h.far!.up).toBe(true)
+    await up(me); const p = await pal(); await is(p, 'listens'); expect(me.h.far!.up).toBe(true)
   }, 25000)
 })
 it('the code can carry the relay', () => {
@@ -552,7 +600,7 @@ describe('connecting by itself', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), up = (d: string) => serve({ dir: d, ui: 'src/ui', data: 'data', version: '0.0.1' }), d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), p = ++port
     open.push(() => { for (const d of [dir, d2]) fs.rmSync(d, { recursive: true, force: true }) })
     let a = await up(dir), b = await up(d2)
-    const s = structuredClone(a.hub.set); s.udpIn = s.wsjt.on = s.wsjt.rigctl = false; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.host = { on: true, port: p, key: '', send: true, in: '', relay: '', pass: '', pals: [] }; a.hub.api.setSettings(s)
+    const s = structuredClone(a.hub.set); s.udpIn = s.wsjt.on = s.wsjt.rigctl = false; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.host = { on: true, port: p, key: '', send: true, in: '', relay: '', pass: '', pals: [], idle: 0 }; a.hub.api.setSettings(s)
     const t = structuredClone(b.hub.set); t.udpIn = t.wsjt.on = t.wsjt.rigctl = false; t.far.port = p; t.far.key = a.hub.set.host.key; t.far.mic = 'mymic'; useFar(t); b.hub.api.setSettings(t)
     await wait(() => b.hub.far?.up); await b.close(); await a.close()
     b = await up(d2); await nap(700); a = await up(dir); open.push(() => a.close(), () => b.close())

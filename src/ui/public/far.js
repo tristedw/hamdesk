@@ -7,7 +7,8 @@ class Far extends AudioWorkletProcessor {
     this.least = sampleRate * 0.1; this.most = sampleRate * 0.4; this.gaps = 0; this.t = 0
     // starts with what this link needed last time
     this.need = Math.min(this.most, Math.max(this.least, sampleRate * (o?.processorOptions?.ms ?? 120) / 1000))
-    this.port.onmessage = e => { const x = e.data; if (this.w - this.r + x.length < SIZE) for (let i = 0; i < x.length; i++) this.q[this.w++ % SIZE] = x[i] }
+    this.rest = false
+    this.port.onmessage = e => { const x = e.data; this.rest = x === 'rest'; if (!this.rest && this.w - this.r + x.length < SIZE) for (let i = 0; i < x.length; i++) this.q[this.w++ % SIZE] = x[i] }
   }
   process(_i, o) {
     const y = o[0][0], N = y.length
@@ -31,6 +32,7 @@ class Far extends AudioWorkletProcessor {
         if (jump) v += (at(this.r + jump) - v) * ((k + 1) / N)
         this.r += step; this.last = v
       } else {
+        if (this.go && this.rest) this.go = false
         if (this.go) { this.go = false; this.gaps++; this.calm = 0; this.need = Math.min(this.need + sampleRate * 0.04, this.most) }
         v = this.last *= 0.98
       }
