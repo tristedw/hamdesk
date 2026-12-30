@@ -122,7 +122,7 @@ export class Hub {
     const last = this.store.get<string>('cur')
     if (last) this.open(last)
     this.hookSpots()
-    this.before = this.store.get('palBefore') ?? []
+    this.palVox = this.store.get('palVox') ?? []
     this.applyAll()
     this.timers.push(setInterval(() => this.spots.sweep(this.set.filter.minutes), 20000))
     this.timers.push(setInterval(() => this.radioUdp(true), 10000))
@@ -516,25 +516,19 @@ export class Hub {
       keyOf: who => (who ? this.set.host.pals.find(p => p.id === who && p.may !== 'off')?.key : this.set.host.key), join: (p, who) => this.host?.join(p, who), knock: who => { const p = this.set.host.pals.find(x => x.id === who); if (p) this.host?.knock(p) },
     }, relay => { this.tellHost({ relay }); if (relay.s === 'on') this.host?.again() }); this.applyPals() }
   }
-  /** Transmit settings a friend changed, as they were before. Kept in the file, so a restart does not lose them. */
-  private before: { nr: number; id: string; v: number }[] = []
+  /** Radios where a friend turned VOX on. Kept in the file, so a restart does not lose it. */
+  private palVox: number[] = []
   private palCtl(nr: number, id: string) {
-    const r = this.rigs[nr - 1], c = r?.ctl(id)
-    if (!r || c?.g !== 'tx') return
+    if (this.rigs[nr - 1]?.ctl(id)?.g !== 'tx') return
     const why = this.host!.may()
     if (why) throw new Error(why)
-    // VOX would go on sending whatever it hears after they left
-    if (id.startsWith('vox')) throw new Error('Only the owner of the station can use VOX')
-    if (c.k === 'do' || this.before.some(x => x.nr === nr && x.id === id)) return
-    const v = r.vals[id]
-    if (v === undefined) throw new Error('The station has not read that setting yet, try again')
-    this.before.push({ nr, id, v }); this.store.set('palBefore', this.before)
+    if (id === 'vox' && !this.palVox.includes(nr)) { this.palVox.push(nr); this.store.set('palVox', this.palVox) }
   }
-  /** Puts them back once the friend is gone and the radio is there. */
+  /** VOX goes off once the friend is gone. Nobody is at the radio, and it could go on sending by itself. */
   private palTidy() {
-    if (!this.before.length || this.hostState.pal) return
-    const left = this.before.filter(x => { const r = this.rigs[x.nr - 1]; if (!r?.s.connected || r.s.ptt) return true; try { r.setCtl(x.id, x.v); return false } catch { return true } })
-    if (left.length !== this.before.length) { this.before = left; this.store.set('palBefore', left) }
+    if (!this.palVox.length || this.hostState.pal) return
+    const left = this.palVox.filter(nr => { const r = this.rigs[nr - 1]; if (!r?.s.connected) return true; try { r.setCtl('vox', 0); return false } catch { return true } })
+    if (left.length !== this.palVox.length) { this.palVox = left; this.store.set('palVox', left) }
   }
   private applyPals() { this.post?.allow(this.set.host.pals.filter(p => p.may !== 'off').map(p => p.id)) }
   /** Sound blocks from our own window: the radio's sound for a guest, or ours for the station's radio. */

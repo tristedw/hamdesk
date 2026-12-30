@@ -252,9 +252,9 @@ shortcut to `HamDesk.exe` in the folder that `shell:startup` opens.
    the code and press **Connect to the station**. There is no relay to fill in.
 
 A new friend can listen and tune. Pick **Transmit too** only for people who are licensed for
-it, it is your station and you answer for it. They can't use VOX, and transmit settings they
-change go back when they leave. **Off** cuts one person off at once, the others keep their
-codes.
+it, it is your station and you answer for it. They get the whole radio, menus and memories
+too, and what they change stays that way. Only VOX goes off when they leave.
+**Off** cuts one person off at once, the others keep their codes.
 
 One person can be on at a time. Friends can't push you off, and when one of them is on you
 can press **Take over**. Never give anyone your own station code.

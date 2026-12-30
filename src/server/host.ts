@@ -33,8 +33,8 @@ export interface HostTo {
 }
 /** Events worth passing on, spots and logs stay home. */
 export const PASS = new Set(['radio', 'panel', 'meter', 'seek', 'rotor', 'rotorLog', 'scope', 'tx'])
-/** These outlast a visit, so they stay with the owner. */
-const OWNER = new Set(['power', 'menuWrite', 'memWrite'])
+/** These outlast a visit, so listening is not enough for them. */
+const DEEP = new Set(['power', 'menuWrite', 'memWrite'])
 /** These put out power, so they need leave to send. */
 const SENDS = new Set(['cw', 'tuneCw', 'paddle'])
 
@@ -133,7 +133,7 @@ export class Host {
     if (name === 'ptt') return this.key1(nr, a[1] === true)
     if (name === 'stop') { this.drop(); this.to.stop(a[0] === 1 || a[0] === 2 ? a[0] : undefined); return }
     if (Object.hasOwn(this.to.own, name)) { if (this.pal) throw new Error('Only the owner of the station can do that'); return (this.to.own[name] as (...x: unknown[]) => unknown)(...a) }
-    if (this.pal && OWNER.has(name)) throw new Error('Only the owner of the station can change that')
+    if (this.pal && this.pal.may !== 'send' && DEEP.has(name)) throw new Error('The owner of the station only lets you listen')
     if (!Object.hasOwn(this.to.calls, name)) throw new Error('The station does not know that one. Update HamDesk there.')
     if (SENDS.has(name) && !(name === 'tuneCw' && !a[1])) {
       const why = this.may() || this.to.no(nr, 'cw')
