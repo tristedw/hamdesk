@@ -6,7 +6,7 @@ import { Plain, TOGETHER, hasSimd } from '../core/noise/plain.ts'
 import { Far } from '../core/noise/far.ts'
 import { Pick, type Kind } from '../core/noise/pick.ts'
 
-export interface Loaded { updated: string; own: boolean; ssb: string; cw: string; early: boolean; ear: boolean; /** samples at a time */ size: number; problem: string }
+export interface Loaded { updated: string; own: boolean; ssb: string; cw: string; early: boolean; cwEarly: boolean; ear: boolean; /** samples at a time */ size: number; problem: string }
 export type ToWorker = { t: 'open'; set: ChainSet; port: MessagePort } | { t: 'set'; set: ChainSet } | { t: 'close' } | { t: 'look'; on: boolean } | { t: 'models' } | { t: 'clean'; id: number; x: Float32Array; set: ChainSet }
 export type FromWorker = { t: 'loaded'; m: Loaded } | { t: 'mode'; k: Kind } | { t: 'cols'; a: Uint8Array; b: Uint8Array } | { t: 'stat'; in: number; out: number; load: number; whistles: number[]; delay: number; active: boolean; filter: string } | { t: 'heavy' } | { t: 'fail'; why: string } | { t: 'part'; id: number; done: number } | { t: 'cleaned'; id: number; y: Float32Array; why?: string }
 
@@ -53,7 +53,7 @@ async function build(set: ChainSet, tell = false) {
   const get = async (k: 'ssb' | 'cw' | 'detector') => { if (!got?.bytes[k]) return null; try { return await open(got, k) } catch (e) { problem ||= (e as Error).message; return null } }
   const ssb = await get('ssb'), cw: Filter = (await get('cw')) ?? new CwFilter(), ear = await get('detector')
   const c = new Chain(set, { ssb, cw }, ear ? { f: ear, pick: new Pick(ear.info.decision) } : undefined)
-  if (tell) say({ t: 'loaded', m: { updated: got?.set.updated ?? '', own: got?.base === '/d/noise/own/', ssb: ssb?.name ?? '', cw: cw instanceof CwFilter ? '' : cw.name, early: !!ssb && !ssb.info.passed, ear: !!ear, size: c.size, problem } })
+  if (tell) say({ t: 'loaded', m: { updated: got?.set.updated ?? '', own: got?.base === '/d/noise/own/', ssb: ssb?.name ?? '', cw: cw instanceof CwFilter ? '' : cw.name, early: !!ssb && !ssb.info.passed, cwEarly: !(cw instanceof CwFilter) && !got?.set.models.cw?.passed, ear: !!ear, size: c.size, problem } })
   return c
 }
 

@@ -24,7 +24,7 @@ export function NoiseSet({ s, set }: { s: Settings; set: (f: (s: Settings) => vo
     <p className="dim">Auto uses the radio's mode when HamDesk controls the radio, and listens for CW or voice when it does not. Data modes are left alone.</p>
     <h3>Clean a recording</h3><div className="row"><button className="b" disabled={!!job} onClick={go}>{job ? `Cleaning ${Math.round(job.done * 100)}%` : 'Pick a recording'}</button><span className="dim">Uses the strength and mode from the panel. The original stays as it is.</span></div>
     <h3>Filters</h3>
-    <p>{m ? <>Voice: {m.ssb ? `model ${m.ssb} from ${m.updated.slice(0, 10)}${m.own ? ', from your folder' : ''}${m.early ? ', an early version that is still being trained' : ''}` : 'did not load'}. CW: {m.cw ? `model ${m.cw}` : 'built in filter, no model needed'}.</> : 'Press Listen once to see which filters are in use.'}</p>
+    <p>{m ? <>Voice: {m.ssb ? `model ${m.ssb} from ${m.updated.slice(0, 10)}${m.own ? ', from your folder' : ''}${m.early ? ', an early version that is still being trained' : ''}` : 'did not load'}. CW: {m.cw ? `model ${m.cw}${m.cwEarly ? ', an early version too' : ''}` : 'built in filter, no model needed'}.</> : 'Press Listen once to see which filters are in use.'}</p>
     <p className="dim">To try newer models, put their files in a folder named noise inside the HamDesk folder.</p>
     <div className="row wrap"><button className="b sm" onClick={() => { rpc.openFolder() }}>Open the HamDesk folder</button><button className="b sm" onClick={reload}>Load models again</button><button className="b sm" onClick={() => window.open('/d/noise/app/CREDITS.txt')}>Credits and licenses</button></div></>
 }

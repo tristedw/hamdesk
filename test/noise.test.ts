@@ -19,7 +19,7 @@ import { serve } from '../src/server/http.ts'
 ort.env.wasm.numThreads = 1
 const DIR = 'data/noise/', info = checkSet(JSON.parse(fs.readFileSync(DIR + 'model.json', 'utf8')))
 const f32 = (f: string) => { const b = fs.readFileSync(f); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) }
-const open = async (k: 'ssb' | 'detector') => { const i = info.models[k] as ModelInfo; return new Model(ort, await ort.InferenceSession.create(new Uint8Array(fs.readFileSync(DIR + i.file)), { executionProviders: ['wasm'] }), i) }
+const open = async (k: 'ssb' | 'cw' | 'detector') => { const i = info.models[k] as ModelInfo; return new Model(ort, await ort.InferenceSession.create(new Uint8Array(fs.readFileSync(DIR + i.file)), { executionProviders: ['wasm'] }), i) }
 let seed = 3
 const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd())
 const cw = (sr: number, secs: number, hz: number, amp: number) => { const y = new Float32Array(sr * secs); let t = sr * 0.5; while (t < y.length) for (const k of keying('CQ TEST VE7TXK ', 25)) { const b = t + (k.on * sr) / 1000; for (let i = Math.floor(t); i < b && i < y.length; i++) y[i] = amp * Math.min(1, (i - t) / (sr * 0.005), (b - i) / (sr * 0.005)) * Math.sin((2 * Math.PI * hz * i) / sr); t = b + (k.off * sr) / 1000 } return y }
@@ -32,9 +32,9 @@ const base: ChainSet = { on: true, strength: 1, notch: false, mode: 'cw' }
 
 describe('noise canceller', () => {
   it('ships the model files model.json describes', () => { for (const m of Object.values(info.models)) if (m) expect(createHash('sha256').update(fs.readFileSync(DIR + m.file)).digest('hex')).toBe(m.sha256) })
-  it('runs the voice model and the detector to the same numbers they were made with', async () => {
-    for (const [k, a, b] of [['ssb', 'ssb-in', 'ssb-out'], ['detector', 'ear-in', 'ear-out']] as const) {
-      const m = await open(k), x = f32(`test/noise/${a}.f32`), want = f32(`test/noise/${b}.f32`), n = k === 'ssb' ? m.hop : 3, y = new Float32Array(n)
+  it('runs the voice and CW models and the detector to the same numbers they were made with', async () => {
+    for (const [k, a, b] of [['ssb', 'ssb-in', 'ssb-out'], ['cw', 'cw-in', 'cw-out'], ['detector', 'ear-in', 'ear-out']] as const) {
+      const m = await open(k), x = f32(`test/noise/${a}.f32`), want = f32(`test/noise/${b}.f32`), n = k === 'detector' ? 3 : m.hop, y = new Float32Array(n)
       let worst = 0
       for (let i = 0, o = 0; i + m.hop <= x.length; i += m.hop, o += n) { await m.run(x.subarray(i, i + m.hop), y); for (let j = 0; j < n; j++) worst = Math.max(worst, Math.abs(y[j] - want[o + j])) }
       expect(worst).toBeLessThan(1e-4)
@@ -42,8 +42,8 @@ describe('noise canceller', () => {
   })
   it('runs the models the same on processors without SSE4.1', () => {
     expect(hasSimd()).toBe(true)
-    for (const [k, a, b] of [['ssb', 'ssb-in', 'ssb-out'], ['detector', 'ear-in', 'ear-out']] as const) {
-      const i = info.models[k] as ModelInfo, m = new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i), x = f32(`test/noise/${a}.f32`), want = f32(`test/noise/${b}.f32`), n = k === 'ssb' ? m.hop : 3, y = new Float32Array(n)
+    for (const [k, a, b] of [['ssb', 'ssb-in', 'ssb-out'], ['cw', 'cw-in', 'cw-out'], ['detector', 'ear-in', 'ear-out']] as const) {
+      const i = info.models[k] as ModelInfo, m = new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i), x = f32(`test/noise/${a}.f32`), want = f32(`test/noise/${b}.f32`), n = k === 'detector' ? 3 : m.hop, y = new Float32Array(n)
       // twice, a reset has to clear all it remembers
       for (let go = 0; go < 2; go++) {
         let worst = 0
@@ -54,9 +54,8 @@ describe('noise canceller', () => {
     }
   })
   it('gets the same sound out a few steps at a time', () => {
-    const i = info.models.ssb as ModelInfo, x = f32('test/noise/ssb-in.f32'), want = f32('test/noise/ssb-out.f32')
-    for (const times of [2, TOGETHER]) {
-      const m = new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i, times), y = new Float32Array(m.hop)
+    for (const k of ['ssb', 'cw'] as const) for (const times of [2, TOGETHER]) {
+      const i = info.models[k] as ModelInfo, x = f32(`test/noise/${k}-in.f32`), want = f32(`test/noise/${k}-out.f32`), m = new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i, times), y = new Float32Array(m.hop)
       expect(m.hop).toBe(i.hop * times)
       for (let go = 0; go < 2; go++) {
         let worst = 0

@@ -10,7 +10,7 @@ let open = 0
 /** Old processors: the model runs in the Windows helper, much faster than it can in the page. Samples come in and go out over the socket, an empty message means start over. */
 export function noiseSocket(w: WebSocket, dir: string, kind: string) {
   const other = process.env.HAMDESK_NOISE
-  if ((process.platform !== 'win32' && !other) || open >= 4 || (kind !== 'ssb' && kind !== 'cw')) return w.close()
+  if ((process.platform !== 'win32' && !other) || open >= 8 || (kind !== 'ssb' && kind !== 'cw')) return w.close()
   open++; w.on('close', () => { open-- })
   try {
     const info = checkSet(JSON.parse(fs.readFileSync(path.join(dir, 'model.json'), 'utf8'))).models[kind]
