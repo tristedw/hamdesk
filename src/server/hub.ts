@@ -281,6 +281,8 @@ export class Hub {
       const r = this.rotors.has(c.id) ? null : c.far ? this.far && new FarRotor(structuredClone(c), this.far) : makeRotor(structuredClone(c))
       if (!r) continue
       r.on('state', x => this.emit('rotor', x)); r.on('log', line => this.emit('rotorLog', { id: c.id, line })); this.rotors.set(c.id, r)
+      // one at a station knows its heading already, and a parked one says nothing new
+      if (c.far) this.emit('rotor', r.s)
     }
     this.rotorShare?.close()
     this.rotorShare = s.rotorShare.on ? new RotorShare(s.rotorShare.port, s.rotorShare.send, () => [...this.rotors.values()], e => this.alert('warn', e)) : null

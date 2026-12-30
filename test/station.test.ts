@@ -418,6 +418,12 @@ describe('friends', () => {
     // the owner's own VOX stays
     const me = await via(at, s.key); await up(me); await ask(me, 'vox', 1); await wait(() => s.rig().vals.vox === 1); me.h.far!.close(); await nap(2500); expect(s.rig().vals.vox).toBe(1)
   }, 30000)
+  it('see the rotor from the first moment, also when it is parked', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at, x => { x.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }] })
+    await wait(() => s.last('rotor')?.online); await nap(300); const a = await add(s, 'A'), m = await come(a.code); await up(m)
+    await wait(() => m.last('rotor')?.online, 2500); expect(m.last('rotor').az).toBe(s.last('rotor').az)
+    m.h.api.rotorAct('rx', { t: 'turn', deg: 30 }); await wait(() => s.last('rotor').tgt === 30 && m.last('rotor').tgt === 30)
+  }, 20000)
   it('are gone at once when cut off, and nobody else notices', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A', 'send'), b = await add(s, 'B'), m = await come(a.code); await up(m)
     await wait(() => m.rig()?.s.connected); m.h.api.mode(1, 'USB'); await wait(() => m.rig().s.mode === 'USB'); await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt)
