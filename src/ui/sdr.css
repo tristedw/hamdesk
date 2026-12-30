@@ -1,2 +1,3 @@
 .sp-void { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px; background: var(--panel); cursor: default; overflow: auto; }
 .sp-void .void { margin: 0; padding: 8px; max-width: 400px; } .sp-void .row { justify-content: center; }
+.sp-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 9px 7px; } .sp-ask span { margin-right: 4px; }

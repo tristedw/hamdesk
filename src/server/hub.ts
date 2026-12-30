@@ -33,6 +33,7 @@ import { HoldKey } from './holdkey.ts'
 import { RemoteMic } from './remotemic.ts'
 import { Host } from './host.ts'
 import { SdrDesk } from './sdr/desk.ts'
+import { flips, ifOf } from '../core/iftap.ts'
 import type { SdrCfg, SdrFound, SdrState, SdrView } from '../core/sdr.ts'
 import { isOwn, RelayPost, ticket } from './relay.ts'
 import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
@@ -69,6 +70,7 @@ interface UiState { focus: number; active: number; run: boolean[]; caption: stri
 
 /** marks a contact that came from the other logger, so it does not go back there */
 const EXT = 'bridge'
+const HOOKING = 'HamDesk is moving the dial to check the SDR, try again in a moment'
 
 const NOBOX: PaddleState = { s: 'off', v: {}, fw: 0, wait: 0, takes: false }
 export class Hub {
@@ -200,7 +202,7 @@ export class Hub {
     return new AutoBand(r, {
       set: () => this.set.auto,
       part: hz => { const d = this.eng?.def; return partOf(hz, this.set.plan, d?.modes, d?.digi ?? (!d || d.kind === 'general' ? undefined : 'RTTY')) },
-      busy: () => r.still || r.s.ptt || this.txNow[nr - 1] || this.talking === nr || !!this.host?.guest,
+      busy: () => r.still || r.s.ptt || this.txNow[nr - 1] || this.talking === nr || !!this.host?.guest || this.sdr.hooking || this.farHook,
       mode: m => this.putMode(nr, m), tell: () => this.emit('radio', r.s),
     })
   }
@@ -365,6 +367,7 @@ export class Hub {
   // ---- transmit
   private mark(nr: number, on: boolean, text = '') { if (on) this.seeks[nr - 1]?.stop('Stopped, the radio is sending'); this.txNow[nr - 1] = on; this.emit('tx', { nr, on, text }); this.netState() }
   private gate(nr: number, mode: string): string | null {
+    if (this.sdr.hooking) return HOOKING
     const r = this.radios()[nr - 1], b = bandOf(r.vfo === 'A' ? r.freqA : r.freqB)
     const p = this.net?.clash(this.set.net.block, b, group(mode))
     if (p) return `${p.name} is sending on ${p.txBand}`
@@ -491,11 +494,12 @@ export class Hub {
     // a library runs as a program, so nobody gets to load one from their own computer over the link
     const farCfg = (p?: Partial<SdrCfg>) => { if (/^\s*[\\/]{2}/.test(String(p?.dir ?? ''))) throw new Error('Pick a folder on the station computer itself'); return a.sdrCfg(p) }
     this.host = new Host(h.port, this.set.host.key, h.pals, {
-      version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q), sdrCfg: farCfg, sdrLook: a.sdrLook, sdrFind: a.sdrFind },
+      version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q), sdrCfg: farCfg, sdrLook: a.sdrLook, sdrFind: a.sdrFind, sdrHook: a.sdrHook, sdrLine: a.sdrLine },
       // whoever was just pushed off wants back in, no need to say so
       knock: p => { if (Date.now() - Math.max(this.knocked, (this.seenPals[p.id] ?? 0) + 240000) < 300000) return; this.knocked = Date.now(); this.host?.note(`${p.name} would like to use the radio. Disconnect from the station to let them on.`) },
       send: () => this.set.host.send, limit: () => Math.min(600, Math.max(5, this.set.talk.limit)),
       no: (nr, how) => {
+        if (this.sdr.hooking) return HOOKING
         const r = this.radios()[nr - 1], g = group(r.mode)
         if (!this.rigs[nr - 1] || !r.connected) return 'The radio at the station is not connected'
         if (this.talking || (this.txNow[nr - 1] && !this.host?.sends)) return 'The station is already sending'
@@ -564,17 +568,28 @@ export class Hub {
     f.on('ev', (k, v) => {
       if (k === 'seek') this.emit('seek', v as Events['seek'])
       else if (k === 'sdr') this.emit('sdr', v as Events['sdr'])
-      else if (k === 'sdrState') this.emit('sdrState', v as Events['sdrState'])
+      else if (k === 'sdrState') { this.farHook = !!(v as SdrState).hook; this.emit('sdrState', v as Events['sdrState']) }
       else if (k === 'tx') { const t = v as Events['tx']; if (!this.txNow[t.nr - 1] && (!t.on || t.text === 'Paddle')) this.emit('tx', t) }
     })
   }
 
-  private atFar<T>(name: string, a: unknown[]): Promise<T> { return this.far?.call<T>(name, a) ?? Promise.reject(new Error('Not connected to the station')) }
+  private atFar<T>(name: string, a: unknown[], ms?: number): Promise<T> { return this.far?.call<T>(name, a, ms) ?? Promise.reject(new Error('Not connected to the station')) }
 
   // ---- software radio
+  /** the station is moving its dial to check on the SDR */
+  private farHook = false
   sdr = new SdrDesk({
     cfg: () => this.set.sdr, dial: nr => { const r = this.radios()[nr - 1]; return !r ? 0 : r.vfo === 'B' ? r.freqB : r.freqA },
-    busy: nr => this.radios()[nr - 1]?.ptt || this.txNow[nr - 1], line: l => this.emit('sdr', l), state: s => this.emit('sdrState', s),
+    busy: nr => this.radios()[nr - 1]?.ptt || this.txNow[nr - 1], line: l => this.emit('sdr', l), state: s => this.emit('sdrState', s), mode: nr => this.radios()[nr - 1]?.mode ?? '', model: nr => this.set.rigs[nr - 1]?.model ?? '',
+    move: async (nr, hz) => {
+      const r = this.rig(nr), at = () => (r.s.vfo === 'B' ? r.s.freqB : r.s.freqA)
+      this.api.freq(nr, r.s.vfo === 'B' ? 'B' : 'A', hz)
+      for (let k = 0; k < 30 && Math.abs(at() - hz) > 20; k++) await new Promise(f => setTimeout(f, 100))
+      if (Math.abs(at() - hz) > 20) throw new Error('The dial did not move')
+      // it can say so before it is there
+      await new Promise(f => setTimeout(f, 500))
+    },
+    save: c => { void this.api.sdrCfg(c) },
   })
 
   // ---- paddle
@@ -869,10 +884,17 @@ export class Hub {
     /** Reads the settings of the software radio, and changes them when there is something to change. */
     sdrCfg: (p?: Partial<SdrCfg>): SdrCfg | Promise<SdrCfg> => {
       if (this.set.far.on) return this.atFar<SdrCfg>('sdrCfg', p ? [p] : [])
-      if (p) this.api.setSettings({ ...structuredClone(this.set), sdr: merge(this.set.sdr, p) })
+      if (p) {
+        const c = merge(this.set.sdr, p)
+        if (p.tap) { c.known = true; if (c.tap === 'if' && !c.ifHz) { c.ifHz = ifOf(this.set.rigs[0].model) || 67899000; c.flip = flips(c.ifHz) } }
+        this.api.setSettings({ ...structuredClone(this.set), sdr: c })
+      }
       return this.set.sdr
     },
     sdrFind: (): Promise<{ found: SdrFound[]; why: string }> => (this.set.far.on ? this.atFar('sdrFind', []) : this.sdr.find()),
+    /** Finds out how the SDR hangs on the radio. Moves the dial by up to 3 kHz and back. */
+    sdrHook: (): Promise<{ ok: boolean; say: string }> => (this.set.far.on ? this.atFar('sdrHook', [], 90000) : this.sdr.hook()),
+    sdrLine: (hz: number): SdrCfg | Promise<SdrCfg> => (this.set.far.on ? this.atFar<SdrCfg>('sdrLine', [hz]) : this.api.sdrCfg(this.sdr.lineUp(hz))),
     sdrLook: (): void | Promise<void> => (this.set.far.on ? this.atFar<void>('sdrLook', []) : this.sdr.restart()),
     ctl: (nr: number, id: string, v: number) => this.rig(nr).setCtl(id, v),
     ctlDo: (nr: number, id: string): { ok: boolean; why?: string } => {
@@ -919,7 +941,7 @@ export class Hub {
     boxReset: () => this.box?.reset(),
     boxOldOff: () => oldPageOff(this.boxOpts.page),
     speed: (nr: number, wpm: number) => { this.wpm = wpm; this.keyers[nr - 1]?.speed(wpm); this.boxSpeed() },
-    tuneCw: (nr: number, on: boolean) => { this.keyers[nr - 1]?.tune(on); this.mark(nr, on, 'tune') },
+    tuneCw: (nr: number, on: boolean) => { if (on && this.sdr.hooking) throw new Error(HOOKING); this.keyers[nr - 1]?.tune(on); this.mark(nr, on, 'tune') },
     // a message that ends must not cut off someone who is talking
     ptt: (nr: number, on: boolean, mode: string) => (this.talking === nr ? { ok: !on, why: 'You are talking' } : this.ptt(nr, on, mode)),
     /** the talk key inside the window, not needed while the helper watches it */

@@ -139,8 +139,13 @@ Only one program can have an SDR, so close SDRuno and the like first. HamDesk le
 it again when the Spectrum panel is closed.
 
 Click a signal to tune there. The span can be the whole band or as narrow as 10 kHz. The rest is
-in Settings, Radio, SDR: which one, antenna input, a converter, or an SDR on the IF output
-of the radio.
+in Settings, Radio, SDR: which one, antenna input, a converter.
+
+An SDR can also hang on an IF tap or IF output of the radio. It then stays on one frequency and the radio
+does the tuning. Press **Find out how it is connected**, best on a busy band: HamDesk
+moves the dial by 3 kHz and back and sees which IF it is. Or pick it yourself under
+**IF of**. If signals sit a little off, tune one in, right click it in the panel and pick
+**I hear this one**. That is remembered for each mode.
 
 **Don't connect an SDR to the antenna you transmit on** without a switch or splitter made
 for that. Your own power breaks it.

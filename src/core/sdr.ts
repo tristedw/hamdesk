@@ -1,5 +1,6 @@
 import { fft } from './fft.ts'
 import { band, bandOf } from './bands.ts'
+import type { IfOff } from './iftap.ts'
 
 // A software radio next to the real one, for the waterfall.
 export type SdrKind = 'sdrplay' | 'rtlsdr' | 'airspyhf' | 'hackrf' | 'soapy' | 'sdrconnect' | 'rtltcp' | 'spyserver'
@@ -26,12 +27,15 @@ export interface SdrCfg {
   tap: 'antenna' | 'if'
   ifHz: number
   flip: boolean
+  off: IfOff
+  /** someone said, or HamDesk found out, how it is hooked up */
+  known: boolean
 }
-export const sdrCfg = (): SdrCfg => ({ kind: 'auto', id: '', host: '127.0.0.1', port: 0, antenna: '', dir: '', wide: 2e6, ppm: 0, shift: 0, tap: 'antenna', ifHz: 0, flip: false })
+export const sdrCfg = (): SdrCfg => ({ kind: 'auto', id: '', host: '127.0.0.1', port: 0, antenna: '', dir: '', wide: 2e6, ppm: 0, shift: 0, tap: 'antenna', ifHz: 0, flip: false, off: { U: 0, L: 0, C: 0, O: 0 }, known: false })
 /** What the panel wants to see. span 0 is the whole band, gain -1 is automatic. */
 export interface SdrView { nr: number; span: number; gain: number; fps: number }
 export interface SdrFound { kind: SdrKind; id: string; name: string }
-export interface SdrState { s: 'off' | 'look' | 'on' | 'no'; name?: string; why?: string; over?: boolean; /** widest view it can give */ most?: number; antennas?: string[]; found: SdrFound[] }
+export interface SdrState { s: 'off' | 'look' | 'on' | 'no'; name?: string; why?: string; over?: boolean; /** widest view it can give */ most?: number; antennas?: string[]; found: SdrFound[]; /** hangs on the IF of the radio */ tap?: boolean; /** nobody said yet how it is hooked up */ ask?: boolean; /** moving the dial to find that out */ hook?: boolean }
 export const NOSDR: SdrState = { s: 'off', found: [] }
 /** One line of the waterfall. d is base64, a byte for each step from lo to hi. */
 export interface SdrLine { nr: number; lo: number; hi: number; d: string }
@@ -48,6 +52,13 @@ export function windowFor(dial: number, span: number, most: number, was?: { lo: 
   const w = Math.min(span || most, most), m = w * 0.1
   if (steady && was && Math.abs(was.hi - was.lo - w) < 1 && dial >= was.lo + m && dial <= was.hi - m) return was
   return { lo: dial - w / 2, hi: dial + w / 2 }
+}
+/** The same on an IF. The SDR sees as far as reach to both sides of the dial. */
+export function windowIf(dial: number, span: number, reach: number, was?: { lo: number; hi: number }): { lo: number; hi: number } {
+  const w = windowFor(dial, span, 2 * reach, was)
+  if (w.lo >= dial - reach && w.hi <= dial + reach) return w
+  const h = Math.min(reach, (w.hi - w.lo) / 2)
+  return { lo: dial - h, hi: dial + h }
 }
 /** Where to tune the SDR for that. Off to the side when there is room, most SDRs have a false signal in their middle. */
 export function centerFor(w: { lo: number; hi: number }, usable: number): number {

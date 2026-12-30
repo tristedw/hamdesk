@@ -72,8 +72,8 @@ describe('streams', () => {
 })
 
 const desk = (cfg: Partial<SdrCfg> = {}, o = { idle: 15000, retry: 300 }) => {
-  const x = { dial: 14.1e6, tx: false, c: { ...sdrCfg(), ...cfg }, lines: [] as SdrLine[], st: [] as SdrState[], last: () => x.lines.at(-1)!, d: null as unknown as SdrDesk, view: (span = 200000, gain = -1, fps = 10) => x.d.watch({ nr: 1, span, gain, fps }), on: async (span = 200000) => { x.view(span); await wait(() => x.d.s.s === 'on' && x.lines.length > 2) } }
-  x.d = new SdrDesk({ cfg: () => x.c, dial: () => x.dial, busy: () => x.tx, line: l => x.lines.push(l), state: s => x.st.push(s) }, o)
+  const x = { mode: 'USB', model: 'Yaesu FT-450D', dial: 14.1e6, tx: false, c: { ...sdrCfg(), ...cfg }, lines: [] as SdrLine[], st: [] as SdrState[], last: () => x.lines.at(-1)!, d: null as unknown as SdrDesk, view: (span = 200000, gain = -1, fps = 10) => x.d.watch({ nr: 1, span, gain, fps }), on: async (span = 200000) => { x.view(span); await wait(() => x.d.s.s === 'on' && x.lines.length > 2) } }
+  x.d = new SdrDesk({ cfg: () => x.c, dial: () => x.dial, busy: () => x.tx, line: l => x.lines.push(l), state: s => x.st.push(s), mode: () => x.mode, model: () => x.model, move: async (_n, hz) => { x.dial = hz; await nap(30) }, save: c => { x.c = { ...x.c, ...c }; x.d.restart() } }, o)
   open.push(async () => { x.d.close(); await x.d.done })
   return x
 }
@@ -100,6 +100,31 @@ describe('SDRs on the network', () => {
   it('says when nobody is there and gets it when it comes', async () => {
     const f = await rtlTcp(), p = f.port; f.close(); await nap(50); const x = desk({ kind: 'rtltcp', port: p }); x.view(); await wait(() => x.d.s.s === 'no'); expect(x.d.s.why).toBe(`No SDR at 127.0.0.1 port ${p}: nothing answers at that address and port.`)
   })
+})
+
+describe('on the IF of the radio', () => {
+  const RF = [14.025e6, 14.0712e6, 14.1004e6, 14.142e6, 14.163e6, 14.2e6]
+  /** way -1 turns the band around. off: how far the dial is from the middle */
+  const tap = async (f: number, way: number, o: { off?: number; rf?: number[] } = {}, cfg: Partial<SdrCfg> = {}) => { const hold: { x?: ReturnType<typeof desk> } = {}, s = await rtlTcp(() => (o.rf ?? RF).map(r => f + (o.off ?? 0) + (r - hold.x!.dial) * way)); open.push(s.close); const x = hold.x = desk({ kind: 'rtltcp', port: s.port, ...cfg }); return { x, s } }
+  it('finds the IF and which way round it is', async () => {
+    const { x, s } = await tap(67.899e6, -1); await x.on(0); expect(x.d.s.ask).toBe(true)
+    expect(await x.d.hook()).toMatchObject({ ok: true, say: expect.stringContaining('67.899 MHz, turned around') }); expect(x.c).toMatchObject({ tap: 'if', ifHz: 67.899e6, flip: true }); expect(x.dial).toBe(14.1e6)
+    const n = x.lines.length; await wait(() => x.lines.length > n + 3); for (const f of RF) expect(shows(x.last(), f, 1200)).toBe(true)
+    // the picture stands still and the SDR too while the dial goes about
+    const t = s.cmds.length, w = x.last(); x.dial = 14.16e6; const m = x.lines.length; await wait(() => x.lines.length > m + 3); expect(x.last().lo).toBe(w.lo); expect(shows(x.last(), 14.2e6, 1200)).toBe(true); expect(s.cmds.length).toBe(t)
+  })
+  it('finds one it did not expect', async () => { const { x } = await tap(73.05e6, 1); await x.on(); const r = await x.d.hook(); expect(r.ok).toBe(true); expect(Math.abs(x.c.ifHz - 73.05e6)).toBeLessThan(5e4); expect(x.c.flip).toBe(false) }, 60000)
+  it('knows an antenna', async () => { const f = await rtlTcp(() => RF); open.push(f.close); const x = desk({ kind: 'rtltcp', port: f.port }); await x.on(); expect((await x.d.hook()).say).toContain('on an antenna'); expect(x.c.tap).toBe('antenna') })
+  it('does not guess on a dead band, and puts the dial back', async () => { const f = await rtlTcp(() => []); open.push(f.close); const x = desk({ kind: 'rtltcp', port: f.port }); await x.on(); const c = x.c; expect((await x.d.hook()).ok).toBe(false); expect(x.c).toBe(c); expect(x.dial).toBe(14.1e6) }, 60000)
+  it('stops when the radio sends or someone has the dial', async () => {
+    const { x } = await tap(67.899e6, -1); await x.on(); const a = expect(x.d.hook()).rejects.toThrow('turned the dial'); await wait(() => x.dial !== 14.1e6); x.dial = 14.3e6; await a; expect(x.dial).toBe(14.3e6); expect(x.d.hooking).toBe(false)
+    x.dial = 14.1e6; const b = expect(x.d.hook()).rejects.toThrow('started sending'); await wait(() => x.d.hooking); x.tx = true; await b; x.tx = false; await expect(x.d.hook()).resolves.toMatchObject({ ok: true })
+  }, 40000)
+  it('lines up by the signal I hear', async () => {
+    const { x } = await tap(67.899e6, -1, { off: 1500 }, { tap: 'if', ifHz: 67.899e6, flip: true, known: true }); x.dial = 14.1004e6; await x.on(); await wait(() => shows(x.last(), 14.0989e6))
+    const c = x.d.lineUp(14.0989e6); expect(c.off).toMatchObject({ U: 1500, L: -1500, C: 0 }); x.c = { ...x.c, ...c }; await wait(() => shows(x.last(), 14.1004e6)); expect(() => x.d.lineUp(14.3e6)).toThrow('too far off')
+  })
+  it('says when the SDR does not reach the IF', async () => { const { x } = await tap(67.899e6, 1, {}, { tap: 'if', ifHz: 2e9 }); x.view(); await wait(() => x.d.s.s === 'no'); expect(x.d.s.why).toContain('can not tune to 2000 MHz') })
 })
 
 const cc = (() => { try { execFileSync('cc', ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()

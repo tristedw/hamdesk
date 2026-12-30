@@ -3,12 +3,14 @@ import { WebSocketServer } from 'ws'
 
 /** Signals at 14.025, 14.1 and 14.2 MHz, each weaker than the one before. */
 const AT = [14.025e6, 14.1e6, 14.2e6], LV = [0.4, 0.12, 0.04]
-const wave = (hz: () => number, rate: () => number) => {
+const wave = (hz: () => number, rate: () => number, at?: () => number[]) => {
   const ph = [0, 0, 0]
   return (n: number) => {
     const o = new Float32Array(n * 2)
+    const f = at?.() ?? AT, r = rate(), c = hz()
+    for (let k = ph.length; k < f.length; k++) ph.push(0)
     for (let i = 0; i < n; i++) {
-      for (let k = 0; k < 3; k++) { const d = AT[k] - hz(); if (Math.abs(d) > rate() / 2) continue; ph[k] = (ph[k] + (2 * Math.PI * d) / rate()) % (2 * Math.PI); o[2 * i] += LV[k] * Math.cos(ph[k]); o[2 * i + 1] += LV[k] * Math.sin(ph[k]) }
+      for (let k = 0; k < f.length; k++) { const d = f[k] - c; if (Math.abs(d) > r / 2) continue; const l = LV[k] ?? 0.05; ph[k] = (ph[k] + (2 * Math.PI * d) / r) % (2 * Math.PI); o[2 * i] += l * Math.cos(ph[k]); o[2 * i + 1] += l * Math.sin(ph[k]) }
       o[2 * i] += (Math.random() - 0.5) * 0.02; o[2 * i + 1] += (Math.random() - 0.5) * 0.02
     }
     return o
@@ -18,11 +20,12 @@ const wave = (hz: () => number, rate: () => number) => {
 const flow = (rate: () => number, send: (n: number) => void) => { let t = Date.now(); return setInterval(() => { const n = Date.now(), k = Math.floor(((n - t) / 1000) * rate()); t = n; if (k > 0) send(Math.min(k, 200000)) }, 20) }
 const up = (s: net.Server) => new Promise<number>(ok => s.listen(0, '127.0.0.1', () => ok((s.address() as net.AddressInfo).port)))
 
-export async function rtlTcp() {
+/** at: where the signals are right now, when it hangs on an IF */
+export async function rtlTcp(at?: () => number[]) {
   const cmds: [number, number][] = [], all = new Set<net.Socket>()
   const s = net.createServer(k => {
     all.add(k); k.on('error', () => {})
-    let hz = 100e6, rate = 2.048e6; const w = wave(() => hz, () => rate), h = Buffer.alloc(12); h.write('RTL0'); h.writeUInt32BE(5, 4); h.writeUInt32BE(29, 8)
+    let hz = 100e6, rate = 2.048e6; const w = wave(() => hz, () => rate, at), h = Buffer.alloc(12); h.write('RTL0'); h.writeUInt32BE(5, 4); h.writeUInt32BE(29, 8)
     // the head comes in two parts, like it can on a slow line
     k.write(h.subarray(0, 5)); setTimeout(() => k.write(h.subarray(5)), 30)
     k.on('data', (d: Buffer) => { for (let i = 0; i + 5 <= d.length; i += 5) { const c = d[i], v = d.readUInt32BE(i + 1); cmds.push([c, v]); if (c === 1) hz = v; if (c === 2) rate = v } })
