@@ -63,6 +63,8 @@ export interface Look {
   top: string[]
   side: 'left' | 'right' | 'off'
   screens: string[]
+  /** screens someone made, by name: the picture on the button, and if the tuning dial is the slim one */
+  own: Record<string, { icon: string; slim: boolean }>
 }
 export interface Access { speak: boolean; check: boolean; logged: boolean; freq: boolean; notes: boolean; voice: string; rate: number; vol: number; phonetic: boolean; flash: boolean }
 
@@ -149,7 +151,7 @@ export const rigCfg = (nr: number): RigCfg => ({ kind: 'none', model: '', name: 
 export const fskCfg = (): FskCfg => ({ kind: 'afsk', port: port(9600), line: 'RTS', ptt: 'none', keyPin: false })
 export const keyerCfg = (nr: 1 | 2): KeyerCfg => ({ kind: 'none', port: port(1200), line: 'DTR', pttLine: 'none', host: '127.0.0.1', tcpPort: 6789, out: nr, lead: 30, tail: 20, weight: 50, paddle: 'iambicB', swap: false, autospace: false, sidetone: 600, potMin: 15, potRange: 30, usePot: false, comp: 0, firstExt: 0 })
 
-export const lookNow = (): Look => ({ theme: 'auto', scale: 1, density: 'cozy', colors: {}, clock: 'utc', contrast: 'normal', vision: 'usual', accent: '', big: false, bold: false, still: false, plain: false, dial: 'auto', fkeys: 'all', top: ['points', 'contacts', 'mults', 'hour'], side: 'left', screens: ['Contester', 'Radio', 'Listen', 'Digital', 'Rotor'] })
+export const lookNow = (): Look => ({ theme: 'auto', scale: 1, density: 'cozy', colors: {}, clock: 'utc', contrast: 'normal', vision: 'usual', accent: '', big: false, bold: false, still: false, plain: false, dial: 'auto', fkeys: 'all', top: ['points', 'contacts', 'mults', 'hour'], side: 'left', screens: ['Contester', 'Radio', 'Listen', 'Digital', 'Rotor'], own: {} })
 
 export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
   return {

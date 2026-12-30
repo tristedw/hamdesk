@@ -27,7 +27,8 @@ I wanted one program for the whole station that's quick to learn, so I built it.
 - Settings and paddle keying for my
   [remote CW keyer](https://github.com/tristedw/remote-cw-keyer)
 - A side bar that swaps between screens for contesting, the radio, listening, digital
-  and the rotor. Each one stays the way you left it
+  and the rotor. Each one stays the way you left it. Open the panels you like and press
+  **Save screen** to keep them as your own screen, right click it to change or delete it
 - High contrast, red night colors, color blind safe spots, big buttons, any text size,
   and a voice that reads out dupes, mults and the frequency
 

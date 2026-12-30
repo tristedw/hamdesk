@@ -31,6 +31,6 @@ export const SETUPS: { name: string; text: string; look: Partial<Look>; sw: [str
   { name: 'Touch screen', text: 'Buttons and rows sized for fingers.', look: { big: true, density: 'roomy', scale: 1.1 }, sw: ['#e6eae1', '#a85d00', '#d6ddd3'] },
 ]
 /** These belong to how the app is laid out, so a set of looks leaves them alone. */
-const KEEP = ['top', 'side', 'screens', 'clock', 'colors', 'vision', 'accent'] as const
+const KEEP = ['top', 'side', 'screens', 'own', 'clock', 'colors', 'vision', 'accent'] as const
 export function wear(s: Settings, look: Partial<Look>) { const was = s.look, now: Look = { ...lookNow(), ...look }; for (const k of KEEP) (now[k] as unknown) = was[k]; s.look = now }
 export const wearing = (l: Look) => SETUPS.find(x => { const w: Look = { ...lookNow(), ...x.look }; return (Object.keys(w) as (keyof Look)[]).every(k => (KEEP as readonly string[]).includes(k) || w[k] === l[k]) })?.name

@@ -4,6 +4,7 @@ import * as L from './logic.ts'
 import { Box, Chk, Fld, Seg, Void, copy, khz, n0, pick, save, utc } from './bits.tsx'
 import { actions, keysOf, pretty } from './actions.ts'
 import { SCREENS, panels } from './layout.ts'
+import { PICS } from './side.tsx'
 import { b64, rpc } from './rpc.ts'
 import { side, fieldsFor, type ContestDef } from '../core/contest.ts'
 import type { LogInfo, ModeGroup, Qso, Qtc, Sked } from '../core/types.ts'
@@ -54,7 +55,8 @@ function One({ k, a }: { k: string; a?: unknown }) {
     case 'repeat': return <Ask title="Time between CQs" l="Seconds" v={String(get().set.cw.cqRepeat)} btn="Set time" go={v => { const n = parseFloat(v); if (n >= 0) setCfg(s => { s.cw.cqRepeat = n }) }} />
     case 'split': return <Ask title="Split" l="Send on, kHz" hint="A full frequency, just the last digits, or +5. Leave it empty to turn split off." v="" btn="Set split" empty go={v => { const i = get().act, f = v ? parseFreq(v, freq(i)) : null; if (v && !f) return toast('That is not on this band', 'warn'); rpc.split(radioNr(i), !!f, f ?? undefined).catch(fail) }} />
     case 'spot': return <Ask title="Spot this station" l="Comment" v={get().set.spotComment} btn="Spot" empty go={v => L.spotIt(get().act, v)} />
-    case 'savelayout': return <Ask title="Save this as a new screen" l="Name" v="" hint="It gets a button in the side bar" btn="Save screen" go={v => { if (v.startsWith('ws:') || v === 'current' || SCREENS.some(x => x[0] === v)) return toast('Pick another name', 'warn'); panels.saveAs(v); toast(`Saved as ${v}`) }} />
+    case 'savelayout': return <ScreenBox />
+    case 'screen': return <ScreenBox was={a as string} />
   }
   return null
 }
@@ -64,6 +66,16 @@ function Ask({ title, l, v, btn, go, hint, up, empty }: { title: string; l: stri
   useEffect(() => { r.current?.select() }, [])
   const ok = () => { if (!t.trim() && !empty) return; dlg(null); go(t.trim()) }
   return <Box title={title} foot={<button className="b main" onClick={ok}>{btn}</button>}><main><Fld l={l} hint={hint}><input ref={r} data-first value={t} onChange={e => setT(up ? e.target.value.toUpperCase() : e.target.value)} onKeyDown={e => { if (e.key === 'Enter') ok() }} /></Fld></main></Box>
+}
+
+/** Name and picture for an own screen, a new one or one that is there. */
+function ScreenBox({ was }: { was?: string }) {
+  const [t, setT] = useState(was ?? ''), [pic, setPic] = useState(() => (was && get().set.look.own[was]?.icon) || ''), bad = panels.badName(t, was)
+  const ok = () => { if (bad) return; const n = t.trim(); dlg(null); if (was) panels.rename(was, n, pic); else { panels.saveAs(n, pic); toast(`Saved ${n}, it is in the side bar`) } }
+  return <Box title={was ? 'Name and icon' : 'Save as a new screen'} foot={<button className="b main" disabled={!!bad} onClick={ok}>{was ? 'Save' : 'Save screen'}</button>}><main>
+    <Fld l="Name" hint={t.trim() && bad ? bad : was ? undefined : 'Keeps the panels and sizes you have open now'}><input data-first maxLength={24} value={t} onChange={e => setT(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') ok() }} /></Fld>
+    <div className="pics" role="group" aria-label="Icon">{PICS.map(([k, l, I]) => <button key={k} className={'b ico' + (pic === k ? ' on' : '')} aria-pressed={pic === k} aria-label={l} title={l} onClick={() => setPic(k)}><I size={18} strokeWidth={1.8} aria-hidden="true" /></button>)}</div>
+  </main></Box>
 }
 
 // what to offer before anything is typed

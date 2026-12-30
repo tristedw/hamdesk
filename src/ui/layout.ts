@@ -10,6 +10,8 @@ export const SCREENS: [string, string, string][] = [
   ['Digital', 'Digital', 'RTTY, PSK and WSJT-X'], ['Rotor', 'Rotor', 'Map, heading and presets'], ['Two radios', '2 radios', 'Two entry lines and two bandmaps'], ['Team', 'Team', 'Several operators on one log'],
 ]
 export const screenName = (n: string) => SCREENS.find(x => x[0] === n)?.[1] ?? n
+/** Radio and Rotor need the height, so the dial is slim there, and on screens made from them. */
+export const slimAt = (n: string | undefined, own: Record<string, { slim: boolean }>) => n === 'Radio' || n === 'Rotor' || !!(n && own[n]?.slim)
 const now = () => get().set.view.screen as string | undefined
 type Pos = { ref?: string; dir?: 'left' | 'right' | 'above' | 'below' | 'within' }
 
@@ -35,13 +37,49 @@ export const panels = {
     const kept = (fresh ? undefined : l['ws:' + name]) ?? l[name]
     setCfg(s => { if (was && was !== name) s.layouts = { ...s.layouts, ['ws:' + was]: j }; if (fresh) delete s.layouts['ws:' + name]; s.view.screen = name })
     try { if (!kept) throw 0; api.fromJSON(kept as SerializedDockview) } catch { this.preset(name) }
+    // closing right after a swap must not leave the old panels under the new name
+    this.keep('current')
     window.dispatchEvent(new Event('screen'))
   },
-  saveAs(name: string) { this.keep(name); setCfg(s => { s.view.screen = name; if (!s.look.screens.includes(name)) s.look.screens = [...s.look.screens, name] }) },
+  own: (name: string) => name in get().set.layouts && !SCREENS.some(x => x[0] === name),
+  /** Says what is wrong with a name for a screen, or nothing when it is fine. */
+  badName(name: string, was?: string) {
+    const n = name.trim().toLowerCase()
+    if (!n) return 'Give it a name'
+    if (n === 'current' || n.startsWith('ws:') || SCREENS.some(x => x[0].toLowerCase() === n || x[1].toLowerCase() === n)) return 'HamDesk uses that name already, pick another'
+    if (this.saved().some(x => x !== was && x.toLowerCase() === n)) return 'You already have a screen with that name'
+  },
+  /** What is open now becomes a new screen with its own button. */
+  saveAs(name: string, icon = '') {
+    const j = api?.toJSON(), slim = slimAt(now(), get().set.look.own)
+    if (j) setCfg(s => { s.layouts = { ...s.layouts, [name]: j, current: j }; s.view.screen = name; s.look.screens = [...s.look.screens.filter(x => x !== name), name]; s.look.own = { ...s.look.own, [name]: { icon, slim } } })
+  },
+  /** Keeps an own screen the way it looks now. Put it back returns to this. */
+  update(name: string) {
+    const l = get().set.layouts, j = name === now() ? api?.toJSON() : l['ws:' + name]
+    if (j) setCfg(s => { s.layouts = { ...s.layouts, [name]: j }; delete s.layouts['ws:' + name] })
+  },
+  rename(was: string, name: string, icon: string) {
+    setCfg(s => {
+      const { [was]: a, ['ws:' + was]: b, ...rest } = s.layouts, { [was]: o, ...own } = s.look.own
+      s.layouts = { ...rest, [name]: a, ...(b ? { ['ws:' + name]: b } : {}) }; s.look.own = { ...own, [name]: { icon, slim: !!o?.slim } }
+      s.look.screens = s.look.screens.map(x => (x === was ? name : x))
+      if (s.view.screen === was) s.view.screen = name
+    })
+  },
   toggle(id: string) { const p = api?.getPanel(id); if (p) p.api.close(); else this.open(id) },
   has: (id: string) => !!api?.getPanel(id),
   load(name: string) { const j = get().set.layouts[name] as SerializedDockview | undefined; if (j && api) try { api.fromJSON(j) } catch { toast('That layout could not be opened', 'warn') } },
-  remove(name: string) { setCfg(s => { delete s.layouts[name]; delete s.layouts['ws:' + name]; s.look.screens = s.look.screens.filter(x => x !== name) }) },
+  remove(name: string) {
+    const here = name === now(), { layouts: l, look } = get().set, at = look.screens.indexOf(name), kept = l[name], left = here ? api?.toJSON() : l['ws:' + name], own = look.own[name]
+    if (here) this.go(look.screens.find(x => x !== name) ?? 'Contester')
+    setCfg(s => { delete s.layouts[name]; delete s.layouts['ws:' + name]; delete s.look.own[name]; s.look.screens = s.look.screens.filter(x => x !== name) })
+    toast(`Deleted the screen ${name}`, 'info', { label: 'Undo', run: () => {
+      if (name in get().set.layouts) return
+      setCfg(s => { s.layouts = { ...s.layouts, [name]: kept, ...(left ? { ['ws:' + name]: left } : {}) }; if (own) s.look.own = { ...s.look.own, [name]: own }; if (at >= 0) s.look.screens = s.look.screens.toSpliced(at, 0, name) })
+      if (here) this.go(name)
+    } })
+  },
   saved: () => Object.keys(get().set.layouts).filter(k => k !== 'current' && !k.startsWith('ws:')),
   add(id: string, p: Pos = {}) {
     if (!api || api.getPanel(id)) return

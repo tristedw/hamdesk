@@ -1,3 +1,4 @@
+import { slimAt } from './layout.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bandAt, dlg, fail, freq, get, grpAt, modeAt, radio, radioNr, setCfg, two, txFreq, useS, vfoOf } from './store.ts'
 import { band as info, parseFreq } from '../core/bands.ts'
@@ -12,7 +13,7 @@ const INK: Record<SpotKind, string> = { qso: 'var(--p-qso)', mult: 'var(--p-mult
 const RANK: Record<SpotKind, number> = { dbl: 0, mult: 1, qso: 2, busy: 3, dupe: 4, no: 5 }
 
 /** Slim when the window is short or the screen shows the frequency itself, unless they picked one. */
-function useSlim() { const d = useS(s => s.set.look.dial), z = useS(s => s.set.look.scale), at = useS(s => s.set.view.screen), [h, setH] = useState(window.innerHeight); useEffect(() => { const f = () => setH(window.innerHeight); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, []); return d === 'slim' || (d === 'auto' && (h / z < 740 || at === 'Radio' || at === 'Rotor')) }
+function useSlim() { const d = useS(s => s.set.look.dial), z = useS(s => s.set.look.scale), at = useS(s => s.set.view.screen as string | undefined), own = useS(s => s.set.look.own), [h, setH] = useState(window.innerHeight); useEffect(() => { const f = () => setH(window.innerHeight); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, []); return d === 'slim' || (d === 'auto' && (h / z < 740 || slimAt(at, own))) }
 export function Dials() {
   const both = useS(s => two(s)), act = useS(s => s.act), slim = useSlim()
   return <div className={'dials' + (both ? ' two' : '') + (slim ? ' slim' : '')}>{(both ? [0, 1] : [0]).map(i => <Dial key={i} i={i} act={act === i} />)}</div>

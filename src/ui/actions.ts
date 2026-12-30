@@ -194,7 +194,7 @@ for (const [id, label] of PANELS) add('Panels', 'p:' + id, `Show ${label}`, id =
 for (const [n, l] of SCREENS) add('Screens', 'l:' + n, `Go to the ${l} screen`, '', () => panels.go(n), { words: 'layout ' + n })
 for (let k = 0; k < 9; k++) add('Screens', 'scr' + k, `Screen ${k + 1} in the side bar`, `Alt+${k + 1}`, () => { const n = get().set.look.screens[k]; if (n) panels.go(n) })
 add('Screens', 'resetscreen', 'Put this screen back how it came', '', () => panels.go((get().set.view.screen as string) ?? 'Contester', true), { words: 'layout reset' })
-add('Screens', 'savelayout', 'Save this as a new screen', '', () => dlg('savelayout'))
+add('Screens', 'savelayout', 'Save as a new screen', '', () => dlg('savelayout'), { words: 'layout panels own' })
 
 // ---- keys
 export const keysOf = (a: Action, over = get().set.keys) => (over[a.id] !== undefined ? over[a.id].split(' ').filter(Boolean) : (a.keys ?? []))
