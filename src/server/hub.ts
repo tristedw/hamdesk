@@ -42,6 +42,7 @@ import { PaddleBox, oldPageOff, type BoxOpts } from './paddlebox.ts'
 import { RX, fitFar, makeCode, type Pal, type PalAsk, type PalList, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
 import { Callbook, type Seal } from './callbook.ts'
+import type { StartTimes } from '../core/start.ts'
 import type { Site } from '../core/callbook.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
 import { LineKeyer, makeKeyer, type Keyer } from './keyer.ts'
@@ -110,6 +111,8 @@ export class Hub {
   readonly me: string
   /** set by the desktop shell, not there without a window */
   updater?: Updater
+  /** the window says it is up, gives back how long that took */
+  started?: () => StartTimes
 
   emit: Emit
   constructor(public dir: string, private data: string, public version: string, tell: Emit, seal?: Seal) {
@@ -1079,6 +1082,7 @@ export class Hub {
     postScore: () => this.scoreTick(true),
     backup: () => this.backup(),
     checkUpdate: async () => { await this.updater?.check(true); return this.updater?.state ?? null },
+    started: () => this.started?.() ?? null,
     restartUpdate: () => { if (!this.updater) throw new Error('No update is ready'); this.updater.restart() },
     recover: (sinceMs: number) => { let n = 0; const seen = new Set<string>(); for (const j of this.store.journal()) { const q = JSON.parse(j.v) as Qso; if (j.kind !== 'qso' || seen.has(q.id) || q.log !== this.cur?.id || q.ts < sinceMs) continue; seen.add(q.id); if (!q.deleted && !this.store.qso(q.id)) { this.store.putQso(q, false); n++ } } this.reopen(); return n },
     openFolder: (which: '' | 'wav' | 'backups' | 'rec' = '') => { const p = path.join(this.dir, which); execFile(process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open', [p], () => {}); return p },

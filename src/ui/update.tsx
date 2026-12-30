@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { dlg, fail, get, setCfg, toast, useS } from './store.ts'
 import { Chk } from './bits.tsx'
 import { rpc } from './rpc.ts'
+import { startLine } from '../core/start.ts'
 import type { Settings } from '../core/settings.ts'
 
 const restart = () => { rpc.restartUpdate().catch(fail) }
@@ -32,8 +33,8 @@ export function UpdateLamp() {
 const plain = (t: string) => t.replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/^#+\s*/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/^\s*[*-] /gm, '• ').trim()
 
 export function Updates({ s, set }: { s: Settings; set: (f: (s: Settings) => void) => void }) {
-  const u = useS(x => x.update), v = useS(x => x.version), check = () => { rpc.checkUpdate().catch(fail) }
-  if (u.s === 'off') return <p>You have HamDesk {v} by VE7TXK. This copy cannot update itself.</p>
+  const u = useS(x => x.update), v = useS(x => x.version), took = startLine(useS(x => x.start)), check = () => { rpc.checkUpdate().catch(fail) }
+  if (u.s === 'off') return <><p>You have HamDesk {v} by VE7TXK. This copy cannot update itself.</p>{took && <p className="dim sel">{took}</p>}</>
   const busy = u.s === 'checking' || u.s === 'getting'
   const line = { idle: '', checking: 'Looking for a new version', current: u.text ?? 'This is the newest version', found: `HamDesk ${u.version} is out`, getting: `Getting HamDesk ${u.version}`, ready: `HamDesk ${u.version} is ready. ${s.update.auto ? 'It goes in when you close the app.' : 'It goes in when you restart from here.'}`, manual: `HamDesk ${u.version} is out. ${u.text ?? ''}`, error: `Could not check. ${u.text ?? ''}` }[u.s]
   return <>
@@ -44,6 +45,7 @@ export function Updates({ s, set }: { s: Settings; set: (f: (s: Settings) => voi
     </div>
     <Chk l="Get and install new versions by itself" v={s.update.auto} set={x => { set(c => { c.update.auto = x }) }} />
     <p className="dim">HamDesk looks for a new version each time it starts. Your logs stay where they are, and a backup is made first.</p>
+    {took && <p className="dim sel">{took}</p>}
     {u.notes && <><h3>New in {u.version}</h3><p className="sel notes">{plain(u.notes)}</p></>}
   </>
 }

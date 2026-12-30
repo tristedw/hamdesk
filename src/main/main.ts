@@ -1,16 +1,23 @@
 import { app, BrowserWindow, Menu, dialog, screen, session, shell, powerSaveBlocker, safeStorage } from 'electron'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import plainFs from 'original-fs'
 import { serve, type Running } from '../server/http.ts'
 import { Updater, respell } from '../server/update.ts'
+import type { StartTimes } from '../core/start.ts'
 import pkg from '../../package.json'
 
 let run: Running | undefined
 let win: BrowserWindow | undefined
 let up: Updater | undefined
+let coming: Promise<Running> | undefined
 let auto = true
+const born = process.getCreationTime() ?? Date.now()
+const since = () => Math.max(0, Math.round(Date.now() - born))
+const times: StartTimes = { at: Math.round(born), version: pkg.version, on: Math.round(os.uptime()), code: since() }
+const mark = (k: 'win' | 'logs' | 'ready') => { times[k] = since() }
 app.setName('HamDesk')
 // the folder keeps its first spelling, Linux would start a new one
 app.setPath('userData', process.env.HAMDESK_DIR || path.join(app.getPath('appData'), 'Hamdesk'))
@@ -40,15 +47,9 @@ async function start() {
     })
     if (up.resume()) { app.exit(); return }
   }
-  // same port every time, sound device ids change with the address
-  const at = path.join(user, 'port.json')
-  let last = 0
-  try { last = +JSON.parse(fs.readFileSync(at, 'utf8')).port || 0 } catch { /* first run */ }
-  run = await serve({ dir, ui: path.join(__dirname, 'ui'), data: path.join(__dirname, 'data'), version: pkg.version, port: last, any: true, seal: seal() })
-  if (run.port !== last) try { fs.writeFileSync(at, JSON.stringify({ port: run.port })) } catch { /* picked again next time */ }
-  run.hub.updater = up
-  const origin = `http://127.0.0.1:${run.port}`
-  const mine = (u: string) => { try { return new URL(u).origin === origin } catch { return false } }
+  // empty until the server is up, nothing is ours before that
+  let origin = ''
+  const mine = (u: string) => { try { return !!origin && new URL(u).origin === origin } catch { return false } }
   app.on('web-contents-created', (_e, c) => {
     c.setWindowOpenHandler(({ url }) => {
       if (mine(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: '#17282c' } }
@@ -60,17 +61,43 @@ async function start() {
   })
   session.defaultSession.setPermissionRequestHandler((w, p, cb) => cb(mine(w.getURL()) && ['media', 'speaker-selection', 'fullscreen', 'clipboard-sanitized-write', 'window-management'].includes(p)))
   session.defaultSession.setPermissionCheckHandler((_w, _p, o) => mine(o))
+  // the window comes first, opening the logs and ports can take a while on a slow computer
   const f = path.join(user, 'window.json')
   let b: Partial<Electron.Rectangle> & { max?: boolean } = {}
   try { b = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* first run */ }
   const seen = b.x !== undefined && screen.getAllDisplays().some(d => b.x! >= d.bounds.x - 50 && b.x! < d.bounds.x + d.bounds.width - 100 && b.y! >= d.bounds.y - 50 && b.y! < d.bounds.y + d.bounds.height - 100)
   win = new BrowserWindow({ width: b.width ?? 1440, height: b.height ?? 900, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 720, minHeight: 480, title: 'HamDesk by VE7TXK', ...(process.platform === 'linux' ? { icon: path.join(__dirname, 'icon.png') } : {}), backgroundColor: '#17282c', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
   if (b.max) win.maximize()
-  win.on('close', () => { if (win) fs.writeFileSync(f, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) })
+  let shut = false
+  win.on('close', () => { shut = true; if (win) fs.writeFileSync(f, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })) })
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] }]) : null)
+  await shown(win)
+  if (shut) return
+  mark('win')
+  // same port every time, sound device ids change with the address
+  const at = path.join(user, 'port.json')
+  let last = 0
+  try { last = +JSON.parse(fs.readFileSync(at, 'utf8')).port || 0 } catch { /* first run */ }
+  coming = serve({ dir, ui: path.join(__dirname, 'ui'), data: path.join(__dirname, 'data'), version: pkg.version, port: last, any: true, seal: seal() })
+  run = await coming
+  mark('logs')
+  if (run.port !== last) try { fs.writeFileSync(at, JSON.stringify({ port: run.port })) } catch { /* picked again next time */ }
+  run.hub.updater = up
+  run.hub.started = () => { if (!times.ready) { mark('ready'); keep(path.join(user, 'start.json')) } return times }
+  origin = `http://127.0.0.1:${run.port}`
   powerSaveBlocker.start('prevent-app-suspension')
-  await win.loadURL(run.url)
+  // closed again while it was starting
+  if (shut) return
+  try { await win.loadURL(run.url) } catch (e) { if (shut) return; throw e }
   setTimeout(() => { up?.check() }, 4000)
+}
+/** Gives the window a moment to get on screen before the main thread is busy. */
+const shown = (w: BrowserWindow) => new Promise<void>(f => { if (w.isVisible()) setTimeout(f, 30); else { w.once('show', () => setTimeout(f, 30)); setTimeout(f, 500) } })
+/** The last 30 starts, newest first. */
+function keep(f: string) {
+  let l: StartTimes[] = []
+  try { const x = JSON.parse(fs.readFileSync(f, 'utf8')); if (Array.isArray(x)) l = x } catch { /* first one */ }
+  try { fs.writeFileSync(f, JSON.stringify([times, ...l].slice(0, 30), null, 1)) } catch { /* only for looking things up */ }
 }
 /** Windows locks saved logins with the account. Elsewhere that could stop the logger with a password window, there the file is readable by its owner only. */
 function seal() { return process.platform === 'win32' && safeStorage.isEncryptionAvailable() ? { lock: (s: string) => safeStorage.encryptString(s).toString('base64'), open: (s: string) => safeStorage.decryptString(Buffer.from(s, 'base64')) } : undefined }
@@ -79,10 +106,14 @@ function testApi() { const u = process.env.HAMDESK_UPDATE_API; return u && /^htt
 
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', e => {
-  if (!run) return
+  if (!run) {
+    // closed during the start. The ports may be open already and need to close properly
+    if (coming) { e.preventDefault(); const c = coming; coming = undefined; c.then(r => r.close()).catch(() => {}).finally(() => app.exit()) }
+    return
+  }
   e.preventDefault()
   const r = run
   auto = r.hub.set.update.auto
-  run = undefined
+  run = coming = undefined
   Promise.resolve(up?.state.s === 'ready' ? r.hub.api.backup() : '').then(() => r.close()).catch(() => {}).finally(() => { up?.closing(); app.exit() })
 })

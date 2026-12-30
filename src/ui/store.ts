@@ -1,3 +1,4 @@
+import type { StartTimes } from '../core/start.ts'
 import type { UpdateState } from '../core/update.ts'
 import type { FarState, HostState, PaddleState } from '../core/station.ts'
 import { create } from 'zustand'
@@ -44,7 +45,7 @@ export interface S {
   /** the contact being changed right in the entry line */
   qe: { id: string; i: number } | null; hush: Record<number, boolean>
   panels: PanelState[]; meter: Record<number, Meter>; seek: Record<number, SeekView>
-  update: UpdateState; host: HostState; far: FarState; paddle: PaddleState; padText: string
+  start: StartTimes | null; update: UpdateState; host: HostState; far: FarState; paddle: PaddleState; padText: string
 }
 /** pts: what the meter said at each frequency. pass: places not to stop at. */
 export interface SeekView extends Omit<SeekState, 'pts'> { pts: Map<number, number>; pass: number[]; hits: number[] }
@@ -58,7 +59,7 @@ export const useS = create<S>(() => ({
   ready: false, up: false, version: '', platform: '', me: '', dir: '', set: defaults(DEFAULTS), logs: [], counts: {}, info: null, eng: null, rev: 0,
   spots: new Map(), spotRev: 0, radios: [], peers: [], skeds: [], nodes: [], hist: [], udcs: [], scp: 0, ctyVer: '', worked: 0, wwv: null, lines: [], talk: [],
   en: [blank(), blank(false)], act: 0, wpm: [28, 28], tx: { nr: 0, text: '' }, sending: null, cqRepeat: false, dueling: false, stereo: false, hold: false,
-  toasts: [], dlg: null, decodes: [], ws: {}, digi: ['', ''], digiUp: false, lastScore: null, rotor: {}, rotors: {}, rotorLog: {}, tick: 0, recording: '', pass: { freq: 0 }, lastQso: null, tuneOn: false, qe: null, hush: {}, update: { s: 'off' }, host: { on: false, up: false, guest: '', since: 0 }, far: { s: 'off' }, paddle: { s: 'off', v: {}, fw: 0, wait: 0, takes: false }, padText: '', panels: [], meter: {}, seek: {},
+  toasts: [], dlg: null, decodes: [], ws: {}, digi: ['', ''], digiUp: false, lastScore: null, rotor: {}, rotors: {}, rotorLog: {}, tick: 0, recording: '', pass: { freq: 0 }, lastQso: null, tuneOn: false, qe: null, hush: {}, start: null, update: { s: 'off' }, host: { on: false, up: false, guest: '', since: 0 }, far: { s: 'off' }, paddle: { s: 'off', v: {}, fw: 0, wait: 0, takes: false }, padText: '', panels: [], meter: {}, seek: {},
 }))
 export const get = useS.getState
 export const put = useS.setState
@@ -108,6 +109,9 @@ function openCur(cur: Boot['cur']) {
   if (old?.callHistory !== cur.info.callHistory || !histMap.size) loadHist(cur.info.callHistory)
 }
 export async function loadHist(src = get().info?.callHistory) { histMap.clear(); if (src) for (const r of await rpc.getHistory(src)) histMap.set(r.call, r.f); put(s => ({ rev: s.rev + 1 })) }
+
+/** Once the screen is drawn, ask how long the start took. */
+const painted = () => { if (!get().start) requestAnimationFrame(() => setTimeout(() => { rpc.started().then(start => put({ start })).catch(() => {}) }, 0)) }
 
 /** Rebuild scoring after station, country file or contest changes. */
 export function rebuild() { const s = get(); if (s.eng && s.info) { const e = new LogEngine(defOf(s.info.contest), s.info, s.set.station, cty.c); e.load([...s.eng.byId.values()], s.eng.qtcs); put({ eng: e, rev: s.rev + 1 }) } }
@@ -174,7 +178,7 @@ export function start() {
   on('ws', ({ nr, m }) => wsjt(nr, m))
   on('digi', d => { if (d.up !== undefined) put({ digiUp: d.up }); if (d.rx) addRx(d.nr - 1, d.rx) })
   on('pass', p => hooks.pass(p)); on('stack', p => hooks.stack(p)); on('foot', p => hooks.foot(p.down)); on('hush', () => hooks.hush()); on('tune', t => hooks.tune(t))
-  connect(async up => { put({ up }); if (up) { try { await loadCty(); await loadScp(); boot(await rpc.boot()) } catch (e) { fail(e) } } })
+  connect(async up => { put({ up }); if (up) { try { await loadCty(); await loadScp(); boot(await rpc.boot()); painted() } catch (e) { fail(e) } } })
   setInterval(() => put(s => ({ tick: s.tick + 1 })), 1000)
 }
 export const addRx = (i: number, t: string) => put(s => { const digi = [...s.digi] as [string, string]; digi[i] = (digi[i] + t).slice(-6000); return { digi } })
