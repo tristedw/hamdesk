@@ -31,8 +31,8 @@ for (const t of want) {
   const [dir] = await packager({
     dir: stage, out: 'out', overwrite: true, platform, arch, name: 'HamDesk', executableName: platform === 'linux' ? 'hamdesk' : 'HamDesk',
     electronVersion: JSON.parse(fs.readFileSync('node_modules/electron/package.json', 'utf8')).version, prune: false, derefSymlinks: true, icon: platform === 'linux' ? undefined : 'assets/icon',
-    asar: { unpack: '**/*.{node,exe}' }, appBundleId: 'app.hamdesk.logger', appCategoryType: 'public.app-category.utilities',
-    ignore: f => { if (/hdwin\.exe$/.test(f)) return platform !== 'win32'; const m = f.match(/prebuilds\/([a-z0-9]+)-([a-z0-9+]+)/); return !!m && (m[1] !== platform || !m[2].split('+').includes(arch)) },
+    asar: { unpack: '**/{*.{node,exe},sdr-*}' }, appBundleId: 'app.hamdesk.logger', appCategoryType: 'public.app-category.utilities',
+    ignore: f => { if (/hdwin\.exe$/.test(f)) return platform !== 'win32'; if (/sdr-\w+-\w+(\.exe)?$/.test(f)) return !f.includes(`sdr-${platform}-${arch}`); const m = f.match(/prebuilds\/([a-z0-9]+)-([a-z0-9+]+)/); return !!m && (m[1] !== platform || !m[2].split('+').includes(arch)) },
     extendInfo: { NSMicrophoneUsageDescription: 'Reads CW and RTTY, records voice messages, and sends your voice to a remote station.', NSLocalNetworkUsageDescription: 'Links the computers and radios at your station.' },
     win32metadata: { FileDescription: 'HamDesk by VE7TXK', ProductName: 'HamDesk by VE7TXK' },
   })

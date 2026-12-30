@@ -32,6 +32,8 @@ import { wsFreeText, wsHalt, wsHighlight, wsReply, type RawDecode } from '../cor
 import { HoldKey } from './holdkey.ts'
 import { RemoteMic } from './remotemic.ts'
 import { Host } from './host.ts'
+import { SdrDesk } from './sdr/desk.ts'
+import type { SdrCfg, SdrFound, SdrState, SdrView } from '../core/sdr.ts'
 import { isOwn, RelayPost, ticket } from './relay.ts'
 import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
 import { Paddle, canPaddle } from './paddle.ts'
@@ -486,8 +488,10 @@ export class Hub {
     if (!h.on || this.set.far.on) return
     if (!h.key) { this.set = { ...this.set, host: { ...h, key: randomBytes(18).toString('base64url') } }; this.store.set('settings', this.set); this.emit('settings', this.set) }
     const a = this.api, sends = (nr: number, id: string) => { const why = (this.rigs[nr - 1]?.ctl(id)?.tx || id === 'vox') && this.host?.may(); if (why) throw new Error(why); if (this.host?.pal) this.palCtl(nr, id) }
+    // a library runs as a program, so nobody gets to load one from their own computer over the link
+    const farCfg = (p?: Partial<SdrCfg>) => { if (/^\s*[\\/]{2}/.test(String(p?.dir ?? ''))) throw new Error('Pick a folder on the station computer itself'); return a.sdrCfg(p) }
     this.host = new Host(h.port, this.set.host.key, h.pals, {
-      version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q) },
+      version: this.version, snap: p => this.snap(p), own: { pals: (q: PalAsk) => this.pals(q), sdrCfg: farCfg, sdrLook: a.sdrLook, sdrFind: a.sdrFind },
       // whoever was just pushed off wants back in, no need to say so
       knock: p => { if (Date.now() - Math.max(this.knocked, (this.seenPals[p.id] ?? 0) + 240000) < 300000) return; this.knocked = Date.now(); this.host?.note(`${p.name} would like to use the radio. Disconnect from the station to let them on.`) },
       send: () => this.set.host.send, limit: () => Math.min(600, Math.max(5, this.set.talk.limit)),
@@ -507,7 +511,7 @@ export class Hub {
         if ('guest' in x) this.palTidy()
       },
       calls: {
-        freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, hush: a.hush, power: a.power, watch: a.watch,
+        freq: a.freq, mode: a.mode, split: a.split, vfo: a.vfo, swapVfo: a.swapVfo, rit: a.rit, filter: a.filter, antenna: a.antenna, scopeSet: a.scopeSet, sdrWatch: a.sdrWatch, hush: a.hush, power: a.power, watch: a.watch,
         ctl: (nr: number, id: string, v: number) => { sends(nr, id); return a.ctl(nr, id, v) }, ctlDo: (nr: number, id: string) => { sends(nr, id); return a.ctlDo(nr, id) },
         seek: a.seek, seekStop: a.seekStop, memRead: a.memRead, memWrite: a.memWrite, memRecall: a.memRecall, menuRead: a.menuRead, menuWrite: a.menuWrite, rotorAct: a.rotorAct, speed: a.speed, tuneCw: a.tuneCw,
         cw: (nr: number, t: string, wpm: number) => { if (wpm >= 5 && wpm <= 60) a.speed(nr, wpm); return this.cw(nr, String(t).slice(0, 400)) },
@@ -559,9 +563,19 @@ export class Hub {
     f.on('rx', d => this.toWindow(d))
     f.on('ev', (k, v) => {
       if (k === 'seek') this.emit('seek', v as Events['seek'])
+      else if (k === 'sdr') this.emit('sdr', v as Events['sdr'])
+      else if (k === 'sdrState') this.emit('sdrState', v as Events['sdrState'])
       else if (k === 'tx') { const t = v as Events['tx']; if (!this.txNow[t.nr - 1] && (!t.on || t.text === 'Paddle')) this.emit('tx', t) }
     })
   }
+
+  private atFar<T>(name: string, a: unknown[]): Promise<T> { return this.far?.call<T>(name, a) ?? Promise.reject(new Error('Not connected to the station')) }
+
+  // ---- software radio
+  sdr = new SdrDesk({
+    cfg: () => this.set.sdr, dial: nr => { const r = this.radios()[nr - 1]; return !r ? 0 : r.vfo === 'B' ? r.freqB : r.freqA },
+    busy: nr => this.radios()[nr - 1]?.ptt || this.txNow[nr - 1], line: l => this.emit('sdr', l), state: s => this.emit('sdrState', s),
+  })
 
   // ---- paddle
   private box: PaddleBox | null = null
@@ -789,6 +803,7 @@ export class Hub {
       this.emit('settings', this.set)
       if (far) { for (const [id, x] of this.rotors) if (x.c.far) { x.close(); this.rotors.delete(id) } this.applyFar() }
       if (rig || far) this.applyRigs()
+      if (d('sdr') || far) this.sdr.restart()
       if (d('talk')) this.applyTalk()
       if (d('remoteMic')) this.applyMic()
       if (host) this.applyHost()
@@ -849,6 +864,16 @@ export class Hub {
 
     /** Asked every few seconds by an open radio control panel. */
     watch: (nr: number) => { this.rigs[nr - 1]?.watch() },
+    /** The same for the software radio's waterfall. It runs at the station while we use one. */
+    sdrWatch: (v: SdrView): SdrState | Promise<SdrState> => (this.set.far.on ? this.atFar<SdrState>('sdrWatch', [v]) : this.sdr.watch(v)),
+    /** Reads the settings of the software radio, and changes them when there is something to change. */
+    sdrCfg: (p?: Partial<SdrCfg>): SdrCfg | Promise<SdrCfg> => {
+      if (this.set.far.on) return this.atFar<SdrCfg>('sdrCfg', p ? [p] : [])
+      if (p) this.api.setSettings({ ...structuredClone(this.set), sdr: merge(this.set.sdr, p) })
+      return this.set.sdr
+    },
+    sdrFind: (): Promise<{ found: SdrFound[]; why: string }> => (this.set.far.on ? this.atFar('sdrFind', []) : this.sdr.find()),
+    sdrLook: (): void | Promise<void> => (this.set.far.on ? this.atFar<void>('sdrLook', []) : this.sdr.restart()),
     ctl: (nr: number, id: string, v: number) => this.rig(nr).setCtl(id, v),
     ctlDo: (nr: number, id: string): { ok: boolean; why?: string } => {
       const r = this.rig(nr), c = r.ctl(id)
@@ -1078,6 +1103,6 @@ export class Hub {
 
   /** The window is gone, so nobody can let go of the button. */
   left() { if (this.talking && !this.hold?.up) this.talkEnd(); if (this.far) for (const nr of [1, 2]) if (this.txNow[nr - 1]) this.stopTx(nr) }
-  close() { this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
+  close() { this.sdr.close(); this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
 }
 export type Api = Hub['api']

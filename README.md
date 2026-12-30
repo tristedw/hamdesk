@@ -11,6 +11,8 @@ I wanted one program for the whole station that's quick to learn, so I built it.
 - 277 contests with live scoring, dupes, mults, Cabrillo and ADIF
 - Radio control for Icom, Yaesu, Kenwood, Elecraft, Ten-Tec, Flex and anything
   Hamlib knows. Full panel for the FT-450D, seek to the next signal
+- Waterfall of the whole band from an SDR next to your radio: SDRplay, RTL-SDR,
+  Airspy HF+, HackRF and more. Works over the remote station too
 - Rotor panel with map and presets, for my
   [G-450ADC controller](https://github.com/tristedw/rotor-controller) and the
   common commercial boxes
@@ -83,6 +85,7 @@ one, and can send you callers.
 
 - [Your call](#your-call)
 - [Radio](#radio)
+- [SDR waterfall](#sdr-waterfall)
 - [Sound](#sound)
 - [CW](#cw)
 - [Push to talk](#push-to-talk)
@@ -118,6 +121,29 @@ Standard one is for CW and PTT.
   rigctld**.
 
 If it stays red, check the speed and that the radio is on, then press **Reconnect**.
+
+### SDR waterfall
+
+An SDR next to the radio can draw the band for you. In the Spectrum panel, pick **SDR** as
+the source. HamDesk finds the SDR by itself, or says what is missing.
+
+| SDR | Needs |
+| --- | --- |
+| SDRplay | the [SDRplay API](https://www.sdrplay.com/api/), version 3. SDRuno installs it too |
+| RTL-SDR, Airspy HF+, HackRF | its library. If HamDesk can't find it, put the folder of any program that has it in **Folder with its library** |
+| LimeSDR, BladeRF, Pluto, USRP and others | SoapySDR with the plugin for it |
+| On another computer | rtl_tcp or SpyServer there |
+| SDRplay that has to stay in SDRconnect | the WebSocket turned on in SDRconnect |
+
+Only one program can have an SDR, so close SDRuno and the like first. HamDesk lets go of
+it again when the Spectrum panel is closed.
+
+Click a signal to tune there. The span can be the whole band or as narrow as 10 kHz. The rest is
+in Settings, Radio, SDR: which one, antenna input, a converter, or an SDR on the IF output
+of the radio.
+
+**Don't connect an SDR to the antenna you transmit on** without a switch or splitter made
+for that. Your own power breaks it.
 
 ### Sound
 
@@ -331,6 +357,7 @@ Using a remote station? Update both computers.
 | My G-450ADC controller, through rotor-server | Every other rotor box, and mine straight over USB |
 | Listening, tuning and CW messages over the relay | The paddle keyer over the relay |
 | Updates on Windows and Mac | Voice over the relay, no power out yet |
+| | Every SDR |
 
 The contest picker says which contests have only a rough score. Open an issue if your
 radio misbehaves, with the model and what the light in Settings says.
@@ -345,6 +372,9 @@ npm start          # run it
 npm test           # needs socat for the serial tests
 npm run package    # zips for every system, in out/
 ```
+
+`native/sdr` has the small programs that talk to an SDR, made from `native/sdr.c`. After a
+change there run `native/build.sh`, it needs `pip install ziglang`.
 
 To put out a new version, bump `version` in `package.json`, run
 `npm run package`, and make a release tagged `v` plus the version with the zips

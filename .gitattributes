@@ -5,3 +5,4 @@
 *.png binary
 *.onnx binary
 *.f32 binary
+native/sdr/* binary

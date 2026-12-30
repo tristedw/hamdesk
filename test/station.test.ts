@@ -18,6 +18,8 @@ import type { LineKeyer } from '../src/server/keyer.ts'
 import { paddleBox } from './fake/paddle.ts'
 import { Fake450 } from './fake/ft450.ts'
 import { relay } from './fake/relay.ts'
+import { rtlTcp } from './fake/sdrnet.ts'
+import type { SdrLine, SdrState } from '../src/core/sdr.ts'
 import { isPad } from '../src/server/link.ts'
 
 const open: (() => unknown)[] = []
@@ -386,6 +388,31 @@ describe('through a relay', () => {
     await wait(() => (m.h.far!.s.ms ?? 99) < 25)
   })
 })
+describe('software radio at the station', () => {
+  const lines = (m: Awaited<ReturnType<typeof start>>) => m.seen.filter(x => x[0] === 'sdr').map(x => x[1] as unknown as SdrLine), view = { nr: 1, span: 200000, gain: -1, fps: 6 }
+  const dongle = async () => { const f = await rtlTcp(); open.push(f.close); return { f, on: (s: Settings) => { s.sdr = { ...s.sdr, kind: 'rtltcp', port: f.port } } } }
+  it('draws here what the SDR there hears', async () => {
+    const d = await dongle(), s = await station({ on: d.on }), m = await home(s.p, s.key)
+    m.h.api.freq(1, 'A', 14100000); await wait(() => s.rig().s.freqA === 14100000)
+    await m.h.api.sdrWatch(view); await wait(() => lines(m).length > 3)
+    expect(lines(m).at(-1)!.lo).toBeGreaterThan(13.99e6); expect(lines(m).at(-1)!.d).toBe(lines(s).find(l => l.d === lines(m).at(-1)!.d)!.d); expect((m.last('sdrState') as unknown as SdrState).name).toBe('RTL-SDR over the network')
+    // settings are the ones at the station
+    expect((await m.h.api.sdrCfg()).port).toBe(d.f.port); expect(m.h.set.sdr.port).toBe(0)
+    await m.h.api.sdrCfg({ ppm: 3 }); expect(s.h.set.sdr).toMatchObject({ ppm: 3, port: d.f.port }); const n = lines(m).length; await m.h.api.sdrWatch(view); await wait(() => lines(m).length > n + 2)
+    for (const dir of ['\\\\1.2.3.4\\x', '//1.2.3.4/x', '\\\\?\\UNC\\1.2.3.4\\x']) await expect((async () => m.h.api.sdrCfg({ dir }))()).rejects.toThrow('station computer itself')
+    await m.h.api.sdrCfg({ dir: 'C:\\SDR' }); expect(s.h.set.sdr.dir).toBe('C:\\SDR'); await m.h.api.sdrCfg({ dir: '' })
+    await m.h.api.sdrCfg({ kind: 'sdrplay', wide: 'x' as never }); expect(s.h.set.sdr.wide).toBe(2e6); await wait(() => !d.f.on)
+  })
+  it('lets a friend look but not change it', async () => {
+    const d = await dongle(), r = await meet(), at = r?.at ?? AT, s = await over(at, d.on), p = (await s.h.api.pals({ do: 'add', name: 'VE7ABC' })).list[0], c = readCode((await s.h.api.pals({ do: 'code', id: p.id })).code!)!
+    const m = await via(c.relay, c.key, x => { x.far.pass = c.pass }); await wait(() => m.h.far?.up && m.rig()?.s.connected, 9000)
+    // lines ride along with the sound, so they cost nothing extra
+    const t = setInterval(() => s.h.sound(Buffer.concat([Buffer.from([RX, 0]), Buffer.alloc(640, 7)])), 20); open.push(() => clearInterval(t))
+    await m.h.api.sdrWatch(view); await wait(() => lines(m).length > 3)
+    await expect((async () => m.h.api.sdrCfg({ ppm: 9 }))()).rejects.toThrow('Only the owner'); await expect((async () => m.h.api.sdrFind())()).rejects.toThrow('Only the owner'); expect(s.h.set.sdr.ppm).toBe(0)
+  })
+})
+
 describe('friends', () => {
   const add = async (s: Awaited<ReturnType<typeof start>>, name: string, may: 'listen' | 'send' = 'listen') => { const p = (await s.h.api.pals({ do: 'add', name })).list.at(-1)!; await s.h.api.pals({ do: 'may', id: p.id, may }); return { id: p.id, code: readCode((await s.h.api.pals({ do: 'code', id: p.id })).code!)! } }
   const come = async (c: NonNullable<ReturnType<typeof readCode>>, o: (s: Settings) => void = () => {}) => { const m = await via(c.relay, c.key, s => { s.far.pass = c.pass; o(s) }); return m }

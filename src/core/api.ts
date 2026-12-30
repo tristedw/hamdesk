@@ -6,6 +6,7 @@ import type { Wwv } from './spots.ts'
 import type { RotorLine, RotorState } from './rotor.ts'
 import type { WsMsg } from './wsjt.ts'
 import type { Meter, PanelState, SeekState } from './control.ts'
+import type { SdrLine, SdrState } from './sdr.ts'
 import type { UpdateState } from './update.ts'
 import type { FarState, HostState, PaddleState } from './station.ts'
 
@@ -27,6 +28,8 @@ export interface Events {
   spots: { add: StoredSpot[]; del: string[] }
   radio: RadioState
   scope: { nr: number; lo: number; hi: number; data: number[]; src?: string }
+  sdr: SdrLine
+  sdrState: SdrState
   line: { id: string; name: string; text: string }
   node: NodeState
   peers: PeerInfo[]

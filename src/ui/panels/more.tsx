@@ -11,6 +11,8 @@ import { line, openings, peak } from '../../core/fft.ts'
 import { digiKind, digiRetune, digiStart, digiStop, pskF, rx } from '../digi.ts'
 import { fields } from '../logic.ts'
 import * as au from '../audio.ts'
+import { GAINS, SPANS, useSdr, useSdrState } from '../sdr.tsx'
+import '../sdr.css'
 
 export function Cluster() {
   const lines = useS(s => s.lines), nodes = useS(s => s.nodes), set = useS(s => s.set), [t, setT] = useState(''), [sel, setSel] = useState(''), box = useRef<HTMLDivElement>(null), stick = useRef(true), hist = useRef<string[]>([]), hi = useRef(-1)
@@ -67,14 +69,22 @@ export function goSked(i: number, s: { call: string; freq: number; mode: string 
 
 // ---- spectrum from the radio or its sound card
 const heat = (() => { const a: string[] = []; for (let i = 0; i < 64; i++) { const t = i / 63; const c = t < 0.35 ? [18 + t * 60, 40 + t * 150, 52 + t * 190] : t < 0.7 ? [39 + (t - 0.35) * 420, 92 + (t - 0.35) * 260, 118 - (t - 0.35) * 160] : [186 + (t - 0.7) * 220, 183 + (t - 0.7) * 170, 62 + (t - 0.7) * 380]; a.push(`rgb(${c.map(x => Math.min(255, Math.round(x))).join()})`) } return a })()
-type Src = 'radio' | 'audio' | 'iq'
+const SCALE = 18
+type Src = 'radio' | 'sdr' | 'audio' | 'iq'
 interface Line { nr: number; lo: number; hi: number; data: ArrayLike<number> }
 const SPAN: [number, string][] = [[2500, '5 kHz'], [5000, '10 kHz'], [10000, '20 kHz'], [25000, '50 kHz'], [50000, '100 kHz'], [100000, '200 kHz'], [250000, '500 kHz'], [500000, '1 MHz']]
+/** Round numbers under the picture. */
+function scale(c: CanvasRenderingContext2D, lo: number, hi: number, W: number, y: number) {
+  const step = [1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6].find(s => (s / (hi - lo)) * W > 64) ?? 2e6
+  c.fillStyle = css('--dim')
+  for (let f = Math.ceil(lo / step) * step; f < hi; f += step) { const x = ((f - lo) / (hi - lo)) * W, t = step >= 1e5 ? (f / 1e6).toFixed(1) : String(Math.round(f / 1e3)), n = c.measureText(t).width; c.fillRect(x, y, 1, 4); if (x > n / 2 && x < W - n / 2) c.fillText(t, x - n / 2, y + 14) }
+}
 export function Spectrum() {
   const act = useS(s => s.act), so = useS(s => s.set.so), nr = useS(s => radioNr(s.act, s)), kind = useS(s => s.set.rigs[radioNr(s.act, s) - 1].kind), b = useS(s => bandAt(s.act, s))
-  const cv = useRef<HTMLCanvasElement>(null), wf = useRef<HTMLCanvasElement>(null), [ref, { w, h }] = useSize<HTMLDivElement>(), rng = useRef<{ lo: number; hi: number } | null>(null), [have, setHave] = useState(false), [gain, setGain] = useView('sp.gain', 1), [src, setSrc] = useView<Src>('sp.src', 'radio'), [dev, setDev] = useView('sp.dev', ''), [zoom, setZoom] = useView('sp.zoom', 1), [show, setShow] = useView<string[]>('sp.show', ['spots', 'open']), [slow, setSlow] = useView('sp.slow', 1), snap = useS(s => s.set.tune.snap), last = useRef<Line | null>(null), n0 = useRef(0)
+  const cv = useRef<HTMLCanvasElement>(null), wf = useRef<HTMLCanvasElement>(null), [ref, { w, h }] = useSize<HTMLDivElement>(), rng = useRef<{ lo: number; hi: number } | null>(null), [have, setHave] = useState(false), [gain, setGain] = useView('sp.gain', 1), [src, setSrc] = useView<Src>('sp.src', 'radio'), [dev, setDev] = useView('sp.dev', ''), [zoom, setZoom] = useView('sp.zoom', 1), [show, setShow] = useView<string[]>('sp.show', ['spots', 'open']), [slow, setSlow] = useView('sp.slow', 1), snap = useS(s => s.set.tune.snap), last = useRef<Line | null>(null), n0 = useRef(0), fell = useRef<{ lo: number; hi: number } | null>(null), [span, setSpan] = useView('sp.span', 0), [rf, setRf] = useView('sp.rf', -1), sdr = useSdrState()
+  useSdr(src === 'sdr', nr, span, rf)
   const flip = (k: string) => setShow(show.includes(k) ? show.filter(x => x !== k) : [...show, k])
-  const st = useRef({ avg: new Float32Array(0), g: 1, zoom, show, slow }); Object.assign(st.current, { g: gain, zoom, show, slow })
+  const st = useRef({ avg: new Float32Array(0), g: 1, zoom, show, slow, full: 160 }); Object.assign(st.current, { g: gain, zoom: src === 'sdr' ? 1 : zoom, show, slow, full: src === 'sdr' ? 115 : 160 })
   const put1 = useRef((s0: Line) => {
     if (s0.nr !== radioNr(get().act)) return
     let s = s0
@@ -84,26 +94,32 @@ export function Spectrum() {
     const moved = !rng.current || Math.abs(rng.current.lo - s.lo) > (s.hi - s.lo) * 0.02; rng.current = { lo: s.lo, hi: s.hi }
     const c = cv.current?.getContext('2d'), f = wf.current?.getContext('2d')
     if (!c || !f || !cv.current || !wf.current) return
-    const W = cv.current.width, H = cv.current.height, WH = wf.current.height, n = s.data.length, x = st.current
+    const W = cv.current.width, H = cv.current.height - SCALE, WH = wf.current.height, n = s.data.length, x = st.current
     if (x.avg.length !== n || moved) x.avg = Float32Array.from(s.data); else for (let i = 0; i < n; i++) x.avg[i] += (s.data[i] - x.avg[i]) * (0.4 / x.slow)
-    const srt = Array.from(s.data).sort((a, d) => a - d), flo = srt[n >> 2], top = Math.max(flo + 20, 160)
+    const srt = Array.from(s.data).sort((a, d) => a - d), flo = srt[n >> 2], top = Math.max(flo + 20, st.current.full)
     const v = (d: number) => Math.max(0, Math.min(1, ((d - flo) / (top - flo)) * x.g))
-    c.fillStyle = css('--well'); c.fillRect(0, 0, W, H); c.beginPath(); c.moveTo(0, H)
+    c.fillStyle = css('--well'); c.fillRect(0, 0, W, H + SCALE); c.beginPath(); c.moveTo(0, H)
     for (let i = 0; i < n; i++) c.lineTo((i / (n - 1)) * W, H - v(x.avg[i]) * (H - 24) - 1)
     c.lineTo(W, H); c.fillStyle = '#2f7f8c'; c.fill()
     const S = get(), X = (z: number) => ((z - s.lo) / (s.hi - s.lo)) * W
     c.font = '11px Poppins'; let end = -9
+    scale(c, s.lo, s.hi, W, H)
     if (x.show.includes('floor')) { c.strokeStyle = css('--dim'); c.setLineDash([3, 3]); c.beginPath(); c.moveTo(0, H - v(flo + (top - flo) * 0.22) * (H - 24)); c.lineTo(W, H - v(flo + (top - flo) * 0.22) * (H - 24)); c.stroke(); c.setLineDash([]) }
     if (x.show.includes('open')) { const ph = grpAt(S.act, S) === 'PH'; for (const o of openings(x.avg, s.lo, s.hi, ph ? 2600 : 500, flo + (top - flo) * 0.22)) { c.fillStyle = css('--lamp'); const a = X(o.at); c.fillRect(a - 9, H - 4, 18, 4) } }
-    for (const p of [...S.spots.values()].filter(p => p.busy && p.freq >= s.lo && p.freq <= s.hi)) { c.fillStyle = css('--dim'); c.fillRect(X(p.freq), 14, 1, H); c.fillText(p.call, X(p.freq) + 2, 24) }
-    if (x.show.includes('spots')) for (const p of [...S.spots.values()].filter(p => p.freq >= s.lo && p.freq <= s.hi && L.spotOk(p, S)).sort((a, d) => a.freq - d.freq)) { const k = L.spotKind(p, S), at = X(p.freq); c.fillStyle = css(k === 'mult' ? '--mult' : k === 'dbl' ? '--dbl' : k === 'qso' ? '--qso' : '--dupe'); c.fillRect(at, 14, 1, H); if (at > end) { c.fillText(p.call, at + 2, 12); end = at + c.measureText(p.call).width + 6 } }
+    for (const p of [...S.spots.values()].filter(p => p.busy && p.freq >= s.lo && p.freq <= s.hi)) { c.fillStyle = css('--dim'); c.fillRect(X(p.freq), 14, 1, H - 14); c.fillText(p.call, X(p.freq) + 2, 24) }
+    if (x.show.includes('spots')) for (const p of [...S.spots.values()].filter(p => p.freq >= s.lo && p.freq <= s.hi && L.spotOk(p, S)).sort((a, d) => a.freq - d.freq)) { const k = L.spotKind(p, S), at = X(p.freq); c.fillStyle = css(k === 'mult' ? '--mult' : k === 'dbl' ? '--dbl' : k === 'qso' ? '--qso' : '--dupe'); c.fillRect(at, 14, 1, H - 14); if (at > end) { c.fillText(p.call, at + 2, 12); end = at + c.measureText(p.call).width + 6 } }
     c.fillStyle = '#cf2f20'; c.fillRect(X(freq(S.act, S)) - 1, 0, 2, H)
+    // the window moved along the band, so what fell before moves with it
+    const o = fell.current, dx = o ? Math.round(((o.lo - s.lo) / (s.hi - s.lo)) * W) : 0
+    if (!o || Math.abs(o.hi - o.lo - s.hi + s.lo) > (s.hi - s.lo) * 0.01 || Math.abs(dx) >= W) { f.fillStyle = heat[0]; f.fillRect(0, 0, W, WH); fell.current = { lo: s.lo, hi: s.hi } }
+    else if (dx) { f.drawImage(wf.current, dx, 0); f.fillStyle = heat[0]; f.fillRect(dx > 0 ? 0 : W + dx, 0, Math.abs(dx), WH); fell.current = { lo: s.lo, hi: s.hi } }
     if (n0.current++ % x.slow) return
     f.drawImage(wf.current, 0, 0, W, WH - 1, 0, 1, W, WH - 1)
     for (let px = 0; px < W; px++) { f.fillStyle = heat[Math.floor(v(s.data[Math.floor((px / W) * n)]) * 63)]; f.fillRect(px, 0, 1, 1) }
   })
   useEffect(() => {
     if (src === 'radio') return on('scope', s => put1.current(s))
+    if (src === 'sdr') return on('sdr', l => { const t = atob(l.d), d = new Uint8Array(t.length); for (let k = 0; k < d.length; k++) d[k] = t.charCodeAt(k); put1.current({ nr: l.nr, lo: l.lo, hi: l.hi, data: d }) })
     let dead = false, t: au.Tap | null = null, fill = 0
     const iq = src === 'iq', N = iq ? 4096 : 2048, a = new Float32Array(N), q = new Float32Array(N)
     au.tap(dev, iq ? 0 : 12000, iq ? 3 : 0, b => {
@@ -118,16 +134,17 @@ export function Spectrum() {
     return () => { dead = true; t?.close() }
   }, [src, dev])
   const [ins, setIns] = useState<MediaDeviceInfo[]>([])
-  useEffect(() => { if (src !== 'radio') au.devices().then(l => setIns(l.in)) }, [src, have])
+  useEffect(() => { if (src === 'audio' || src === 'iq') au.devices().then(l => setIns(l.in)) }, [src, have])
   useEffect(() => { rng.current = null; setHave(false) }, [nr, b, src, zoom])
   const top = Math.max(60, Math.floor((h - 4) * 0.42)), at = (e: React.MouseEvent) => { const r = rng.current; if (!r) return 0; const [x] = spotIn(e, ref.current!); return r.lo + (x / w) * (r.hi - r.lo) }
   const tuned = (f: number) => { const ph = grpAt(act) === 'PH', g = ph ? 500 : 10, l = last.current; return Math.round((snap && !ph && l ? peak(st.current.avg.length ? st.current.avg : l.data, l.lo, l.hi, f, Math.max(150, ((l.hi - l.lo) / Math.max(1, w)) * 6)) : f) / g) * g }
   const opts = [{ l: tick(show.includes('spots'), 'Spots'), run: () => flip('spots') }, { l: tick(show.includes('open'), 'Clear spots to call CQ'), run: () => flip('open') }, { l: tick(show.includes('floor'), 'Noise line'), run: () => flip('floor') }, { l: tick(snap, 'Click tunes to the strongest signal nearby'), run: () => { setCfg(s => { s.tune.snap = !s.tune.snap }) } }, null, ...[[1, 'Fast'], [2, 'Medium'], [4, 'Slow']].map(([k, l]) => ({ l: tick(slow === k, `${l} waterfall`), run: () => setSlow(k as number) }))]
-  const ctx = (e: React.MouseEvent) => { const f = at(e); if (!f) return; const fx = tuned(f); menu(e, [{ l: `Tune to ${khz(fx)}`, run: () => L.qsy(act, fx) }, { l: 'Mark this signal', run: () => { rpc.markBusy(fx, modeAt(act), 'Signal') } }, { l: 'Mark as in use', run: () => { rpc.markBusy(fx, modeAt(act)) } }, { l: 'Find me a clear spot', run: () => { const l = last.current; if (!l) return; const lim = [...st.current.avg].sort((a, b) => a - b), q = lim[lim.length >> 2], o = openings(st.current.avg, l.lo, l.hi, grpAt(act) === 'PH' ? 2600 : 500, q + (Math.max(q + 20, 160) - q) * 0.22)[0]; if (o) { L.qsy(act, Math.round(o.at / 10) * 10); L.setRun(act, true) } else toast('No clear spot in view') } }, null, ...opts]) }
-  return <div className="p"><div className="bar"><span className="dim">{so === 'SO2R' ? `Radio ${nr}, ` : ''}{b}</span><select aria-label="Source" value={src} onChange={e => setSrc(e.target.value as Src)}><option value="radio">Radio scope</option><option value="audio">Receiver audio</option><option value="iq">IQ on a sound card</option></select>{src !== 'radio' && <select aria-label="Input" style={{ maxWidth: 130 }} value={dev} onChange={e => setDev(e.target.value)}><option value="">Default input</option>{ins.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label || 'Input'}</option>)}</select>}{kind === 'icom' && src === 'radio' && <select aria-label="Span" value="" onChange={e => { const v = e.target.value; rpc.scopeSet(nr, v === 'fix' ? { fixed: true } : v === 'cen' ? { fixed: false } : { fixed: false, span: +v }).catch(fail) }}><option value="">Span</option>{SPAN.map(([v, l]) => <option key={v} value={v}>{l}</option>)}<option value="fix">Fixed edges</option><option value="cen">Centered</option></select>}<select aria-label="Zoom" value={zoom} onChange={e => setZoom(+e.target.value)}>{[1, 2, 4, 8].map(z => <option key={z} value={z}>{z}x</option>)}</select><span className="grow" /><button className="b sm" onClick={e => menu(e, opts)}>Show</button><label className="row dim">Gain<input type="range" min={0.4} max={4} step={0.1} value={gain} onChange={e => setGain(+e.target.value)} /></label></div>
+  const ctx = (e: React.MouseEvent) => { const f = at(e); if (!f) return; const fx = tuned(f); menu(e, [{ l: `Tune to ${khz(fx)}`, run: () => L.qsy(act, fx) }, { l: 'Mark this signal', run: () => { rpc.markBusy(fx, modeAt(act), 'Signal') } }, { l: 'Mark as in use', run: () => { rpc.markBusy(fx, modeAt(act)) } }, { l: 'Find me a clear spot', run: () => { const l = last.current; if (!l) return; const lim = [...st.current.avg].sort((a, b) => a - b), q = lim[lim.length >> 2], o = openings(st.current.avg, l.lo, l.hi, grpAt(act) === 'PH' ? 2600 : 500, q + (Math.max(q + 20, st.current.full) - q) * 0.22)[0]; if (o) { L.qsy(act, Math.round(o.at / 10) * 10); L.setRun(act, true) } else toast('No clear spot in view') } }, null, ...opts]) }
+  return <div className="p"><div className="bar"><span className="dim">{so === 'SO2R' ? `Radio ${nr}, ` : ''}{b}</span><select aria-label="Source" value={src} onChange={e => setSrc(e.target.value as Src)}><option value="radio">Radio scope</option><option value="sdr">SDR</option><option value="audio">Receiver audio</option><option value="iq">IQ on a sound card</option></select>{(src === 'audio' || src === 'iq') && <select aria-label="Input" style={{ maxWidth: 130 }} value={dev} onChange={e => setDev(e.target.value)}><option value="">Default input</option>{ins.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label || 'Input'}</option>)}</select>}{kind === 'icom' && src === 'radio' && <select aria-label="Span" value="" onChange={e => { const v = e.target.value; rpc.scopeSet(nr, v === 'fix' ? { fixed: true } : v === 'cen' ? { fixed: false } : { fixed: false, span: +v }).catch(fail) }}><option value="">Span</option>{SPAN.map(([v, l]) => <option key={v} value={v}>{l}</option>)}<option value="fix">Fixed edges</option><option value="cen">Centered</option></select>}{src === 'sdr' ? <><select aria-label="Span" value={span} onChange={e => setSpan(+e.target.value)}>{SPANS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><select aria-label="SDR gain" value={rf} onChange={e => setRf(+e.target.value)}>{GAINS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>{sdr.over && <span className="lamp bad" role="status" title="Strong signals nearby. Pick a lower gain"><i />Too strong</span>}</> : <select aria-label="Zoom" value={zoom} onChange={e => setZoom(+e.target.value)}>{[1, 2, 4, 8].map(z => <option key={z} value={z}>{z}x</option>)}</select>}<span className="grow" /><button className="b sm" onClick={e => menu(e, opts)}>Show</button><label className="row dim">{src === 'sdr' ? 'Contrast' : 'Gain'}<input type="range" min={0.4} max={4} step={0.1} value={gain} onChange={e => setGain(+e.target.value)} /></label></div>
     <div className="scroll" style={{ overflow: 'hidden', position: 'relative', cursor: 'crosshair' }} ref={ref} onContextMenu={ctx} onClick={e => { const f = at(e); if (f) { const near = [...get().spots.values()].find(p => Math.abs(p.freq - f) < ((rng.current!.hi - rng.current!.lo) / w) * 5); if (near) L.jump(act, near); else L.qsy(act, tuned(f)) } }} onWheel={e => L.step(act, e.deltaY > 0 ? -1 : 1)}>
       <canvas ref={cv} width={Math.max(1, w)} height={top} /><canvas ref={wf} width={Math.max(1, w)} height={Math.max(1, h - top)} style={{ height: h - top }} />
-      {!have && src === 'radio' && <div style={{ position: 'absolute', inset: 0, display: 'flex', background: 'var(--panel)' }}><Void act="Radio settings" run={() => dlg('settings', 'radio')}>{kind === 'icom' || kind === 'sim' || kind === 'tci' || kind === 'flex' ? 'Waiting for the scope from the radio. On an Icom, turn on scope output and use 115200 baud over USB.' : 'Radios with a built in scope over USB (IC-7300, 7610, 705, 9700 and so on) draw here. Other programs can send spectrum over UDP too.'}</Void></div>}
+      {!have && src === 'radio' && <div className="sp-void"><Void act="Radio settings" run={() => dlg('settings', 'radio')}>{kind === 'icom' || kind === 'sim' || kind === 'tci' || kind === 'flex' ? 'Waiting for the scope from the radio. On an Icom, turn on scope output and use 115200 baud over USB.' : 'Radios with a built in scope over USB (IC-7300, 7610, 705, 9700 and so on) draw here. Other programs can send spectrum over UDP too.'}</Void>{!['icom', 'sim', 'tci', 'flex'].includes(kind) && <button className="b" onClick={() => setSrc('sdr')}>Use an SDR</button>}</div>}
+      {src === 'sdr' && (!have || sdr.s !== 'on') && <div className="sp-void"><div className="void" role="status"><div>{sdr.s === 'no' ? sdr.why : sdr.s === 'on' ? `Starting ${sdr.name}.` : 'Looking for an SDR.'}</div>{sdr.s === 'no' && <div className="row"><button className="b main" onClick={() => { rpc.sdrLook().catch(fail) }}>Look again</button><button className="b" onClick={() => dlg('settings', 'radio/SDR')}>SDR settings</button></div>}</div></div>}
     </div></div>
 }
 

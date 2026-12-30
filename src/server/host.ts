@@ -32,7 +32,7 @@ export interface HostTo {
   state: (s: Partial<HostState>) => void
 }
 /** Events worth passing on, spots and logs stay home. */
-export const PASS = new Set(['radio', 'panel', 'meter', 'seek', 'rotor', 'rotorLog', 'scope', 'tx'])
+export const PASS = new Set(['radio', 'panel', 'meter', 'seek', 'rotor', 'rotorLog', 'scope', 'tx', 'sdr', 'sdrState'])
 /** These outlast a visit, so listening is not enough for them. */
 const DEEP = new Set(['power', 'menuWrite', 'memWrite'])
 /** These put out power, so they need leave to send. */
@@ -197,8 +197,8 @@ export class Host {
       if (!x.on && this.on === x.nr && !this.to.busy(x.nr)) { if (this.ptt) this.halt('Stopped at the station'); else this.drop() }
     }
     const w = this.who
-    if (!w || !PASS.has(k) || ((k === 'scope' || k === 'meter') && w.bufferedAmount > 20000)) return
-    if (w.later && (k === 'scope' || k === 'meter' || k === 'panel')) w.later(JSON.stringify({ e: k, v }))
+    if (!w || !PASS.has(k) || ((k === 'scope' || k === 'meter') && w.bufferedAmount > 20000) || (k === 'sdr' && w.bufferedAmount > 12000)) return
+    if (w.later && (k === 'scope' || k === 'meter' || k === 'panel' || k === 'sdr')) w.later(JSON.stringify({ e: k, v }))
     else this.say(w, { e: k, v })
   }
   /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. */
