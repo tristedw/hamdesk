@@ -26,19 +26,24 @@ export class Far extends EventEmitter<Ev> {
   private heard = 0
   private goes = 0
   private dead = false
-  constructor(private o: { /** tried first */ relay?: { at: string; pass: string }; /** addresses to try after that */ hosts: string[]; port: number; key: string; name: string; version: string }) { super(); this.setMaxListeners(30); setImmediate(() => this.dial()) }
+  /** push off a friend who is on. Stays that way, so a hiccup does not hand the radio back. */
+  private take = false
+  constructor(private o: { /** tried first */ relay?: { at: string; pass: string }; /** addresses to try after that */ hosts: string[]; port: number; key: string; name: string; version: string; /** name of a friend at the station */ pal?: (id: string) => string }) { super(); this.setMaxListeners(30); setImmediate(() => this.dial()) }
   get up() { return this.s.s === 'on' }
+  takeOver() { this.take = true; clearTimeout(this.t); if (!this.w) this.dial() }
   private tell(s: FarState) { this.s = s; this.emit('state', s) }
 
   private dial() {
     if (this.dead) return
     // someone's own tunnel can take many seconds to open its far side
     const r = this.o.relay, ways = this.o.hosts.length + (r ? 1 : 0), at = this.goes % ways, far = r && at === 0, host = far ? '' : this.o.hosts[at - (r ? 1 : 0)], own = !far && isOwn(host)
-    const w: Sock = this.w = far ? viaRelay(r.at, r.pass, this.o.key) : new WebSocket(`ws://${host.includes(':') ? `[${host}]` : host}:${this.o.port}`, { handshakeTimeout: own ? 20000 : 6000, perMessageDeflate: false, maxPayload: 4 << 20 }), mine = randomBytes(18).toString('base64url')
-    let theirs = '', final = '', say = '', busy = false
+    const w: Sock = this.w = far ? viaRelay(r.at, r.pass, this.o.key, this.take, x => used(x)) : new WebSocket(`ws://${host.includes(':') ? `[${host}]` : host}:${this.o.port}`, { handshakeTimeout: own ? 20000 : 6000, perMessageDeflate: false, maxPayload: 4 << 20 }), mine = randomBytes(18).toString('base64url')
+    let theirs = '', final = '', say = '', busy = false, inUse: string | undefined
+    const used = (x: string) => { inUse = this.o.pal?.(x) || (x ? 'a friend' : ''); say = inUse ? `${inUse === 'a friend' ? 'A friend' : inUse} is using your station.` : 'Someone is using the station right now. HamDesk connects when it is free.'; busy = true }
     const slow = setTimeout(() => { if (!this.up) w.terminate() }, far ? 15000 : 40000)
     w.on('error', e => {
-      if (far) { say = /\b404\b/.test(e.message) ? 'HamDesk at the station is not online. This one keeps trying.' : relayWhy(e.message) || 'The relay does not answer. HamDesk keeps trying.'; busy = /response: (429|5)/.test(e.message); if (e.message === 'wrong code' || /\b403\b/.test(e.message)) final = 'The station code is wrong or out of date. Copy it again from the station.' }
+      if (far && /\b423\b/.test(e.message)) return
+      if (far) { say = /\b404\b/.test(e.message) ? 'HamDesk at the station is not online. This one keeps trying.' : relayWhy(e.message) || 'The relay does not answer. HamDesk keeps trying.'; busy = /response: (429|5)/.test(e.message); if (e.message === 'wrong code' || /\b403\b/.test(e.message)) final = 'The station code is wrong or no longer works. Get a new one from the station.' }
     })
     w.on('close', () => {
       clearTimeout(slow)
@@ -47,7 +52,7 @@ export class Far extends EventEmitter<Ev> {
       const was = this.up
       for (const x of this.wait.values()) { clearTimeout(x.t); x.no(new Error('Lost the link to the station')) }
       this.wait.clear()
-      this.tell(final ? { s: 'no', why: final } : { s: 'wait', why: say || (was ? 'Lost the link to the station. Connecting again.' : r && !far && this.s.why ? this.s.why : 'The station does not answer. HamDesk keeps trying.') })
+      this.tell(final ? { s: 'no', why: final } : { s: 'wait', busy: inUse || undefined, why: say || (was ? 'Lost the link to the station. Connecting again.' : r && !far && this.s.why ? this.s.why : 'The station does not answer. HamDesk keeps trying.') })
       // a wrong code will not fix itself soon
       this.t = setTimeout(() => this.dial(), final && ways === 1 ? 15000 : was ? 500 : at + 1 < ways ? 300 : busy ? 30000 : Math.min(8000, 1500 + 500 * this.goes))
       this.goes = was ? 0 : this.goes + 1
@@ -55,14 +60,15 @@ export class Far extends EventEmitter<Ev> {
     w.on('message', (d, bin) => {
       this.heard = Date.now()
       if (bin) { if (this.up && (d as Buffer)[0] === RX) this.emit('rx', d as Buffer); return }
-      let m: { k?: string; p?: number; n?: string; a?: string; why?: string; snap?: Snap; nr?: number; t?: number; r?: number; v?: unknown; e?: string }
+      let m: { k?: string; p?: number; n?: string; a?: string; who?: string; why?: string; snap?: Snap; nr?: number; t?: number; r?: number; v?: unknown; e?: string }
       try { m = JSON.parse(d.toString()) } catch { return }
-      if (m.k === 'hello' && !theirs) { theirs = String(m.n); w.send(JSON.stringify({ k: 'hi', p: PROTO, v: this.o.version, name: this.o.name, n: mine, a: proof(this.o.key, 'guest', theirs, mine) })) }
+      if (m.k === 'hello' && !theirs) { theirs = String(m.n); w.send(JSON.stringify({ k: 'hi', p: PROTO, v: this.o.version, name: this.o.name, take: this.take, n: mine, a: proof(this.o.key, 'guest', theirs, mine) })) }
+      else if (m.k === 'busy') used(m.who ?? '')
       else if (m.k === 'no') final = m.why ?? 'The station said no.'
       else if (m.k === 'ok') {
         if (!sameText(m.a, proof(this.o.key, 'station', mine, theirs))) { final = 'Something else answers on that port, not your station.'; w.terminate(); return }
         this.goes = 0; this.snap = m.snap!
-        this.tell({ s: 'on', call: m.snap!.call, send: m.snap!.send, by: far ? 'relay' : 'direct' })
+        this.tell({ s: 'on', call: m.snap!.call, send: m.snap!.send, owner: m.snap!.owner, by: far ? 'relay' : 'direct' })
         this.emit('snap', m.snap!)
         // often enough that the station can stop sending quickly when we vanish
         this.tick = setInterval(() => { if (Date.now() - this.heard > 6000) { w.terminate(); return } w.send(JSON.stringify({ t: Date.now() })) }, 200)

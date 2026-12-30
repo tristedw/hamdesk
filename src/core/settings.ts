@@ -7,7 +7,7 @@ import type { RotorKind } from './rotor.ts'
 import type { BandPlan } from './bands.ts'
 import type { AutoSet } from './autoband.ts'
 import { noiseDefaults, type NoiseSet } from './noise/route.ts'
-import { SCRIPT, type Kept, type ScriptSet } from './station.ts'
+import { SCRIPT, type Kept, type Pal, type ScriptSet } from './station.ts'
 
 export interface PortCfg { path: string; baud: number; data?: 5 | 7 | 8; parity?: 'none' | 'even' | 'odd'; stop?: 1 | 1.5 | 2; dtr?: 'on' | 'off' | 'cw' | 'ptt'; rts?: 'on' | 'off' | 'cw' | 'ptt' | 'handshake'; hupcl?: boolean }
 export type RigKind = 'none' | 'sim' | 'icom' | 'kenwood' | 'elecraft' | 'yaesu' | 'yaesu5' | 'yaesuold' | 'tentec' | 'alinco' | 'flex' | 'tci' | 'hamlib' | 'station'
@@ -82,7 +82,7 @@ export interface Settings {
   /** voice from a page on another computer */
   remoteMic: { on: boolean; port: number; key: string }
   /** let another computer run the radio here. send: it may also transmit. in: where the radio's sound comes in */
-  host: { on: boolean; port: number; key: string; send: boolean; in: string; /** where both ends meet, and what lets them in */ relay: string; pass: string }
+  host: { on: boolean; port: number; key: string; send: boolean; in: string; /** where both ends meet, and what lets them in */ relay: string; pass: string; pals: Pal[] }
   /** the radio is at another computer. mic is here, buffer is for a paddle in ms */
   far: { on: boolean; host: string; port: number; key: string; relay: string; pass: string; mic: string; gain: number; ready: boolean; /** bring my voice to one level */ even: boolean; buffer: number; was?: Kept }
   /** the remote CW keyer on USB. No path: found by itself. use: its paddle keys the radio through here, practice: only the tone, sync: it follows our speed, pitch: 0 is the same as the keyer */
@@ -152,7 +152,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
   return {
     setupDone: false,
     station: { call: '', name: '', address: '', city: '', state: '', zip: '', country: '', grid: '', cqz: 0, ituz: 0, section: '', county: '', club: '', email: '', licenseYear: '', power: '100', age: '', rig: '', antenna: '' },
-    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, talk: { key: '', way: 'hold', anywhere: true, limit: 120 }, remoteMic: { on: false, port: 8453, key: '' }, host: { on: false, port: 8454, key: '', send: false, in: '', relay: '', pass: '' }, far: { on: false, host: '127.0.0.1', port: 8454, key: '', relay: '', pass: '', mic: '', gain: 1, ready: true, even: true, buffer: 250 }, paddle: { on: false, path: '', use: true, practice: false, sync: false, tone: true, vol: 40, pitch: 0, script: { ...SCRIPT } }, footswitch: { action: 'none', radio: 1 },
+    op: '', so: 'SO1V', rigs: [rigCfg(1), rigCfg(2)], keyers: [keyerCfg(1), keyerCfg(2)], ptt: ['cat', 'cat'], otrsp: { on: false, mk: false, port: port(9600) }, lpt: { on: false, port: '', dll: '', foot: false }, pile: { on: false, most: 4, slow: 22, fast: 32, noise: 40 }, talk: { key: '', way: 'hold', anywhere: true, limit: 120 }, remoteMic: { on: false, port: 8453, key: '' }, host: { on: false, port: 8454, key: '', send: false, in: '', relay: '', pass: '', pals: [] }, far: { on: false, host: '127.0.0.1', port: 8454, key: '', relay: '', pass: '', mic: '', gain: 1, ready: true, even: true, buffer: 250 }, paddle: { on: false, path: '', use: true, practice: false, sync: false, tone: true, vol: 40, pitch: 0, script: { ...SCRIPT } }, footswitch: { action: 'none', radio: 1 },
     messages: msgs, opMessages: {}, perOpMessages: false, varied: [['tu', 'r', 'ee'], ['73', 'gl', 'tnx']],
     cw: { wpm: 28, step: 2, step2: 1, cut: 'TN', leadingZeros: 1, sidetone: false, sidetoneHz: 600, cqRepeat: 2.0, stopOnType: true },
     esm: { on: false, fixCall: true, partials: true, workDupes: true, spOnce: false, autosend: 0, spaceSends: false },

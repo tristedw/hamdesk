@@ -243,6 +243,22 @@ ports to open and nothing to change on your router.
 Have HamDesk start with the radio computer, so it's there after a reboot. On Windows, put a
 shortcut to `HamDesk.exe` in the folder that `shell:startup` opens.
 
+### Let friends use your radio
+
+1. Settings, Remote station, **Who can use it**. It works at the radio and on your other
+   computer while that is connected.
+2. Type a name or call, press **Add a friend**, then **Copy their code** and send it to them.
+3. They install HamDesk, open Settings, Remote station, **Radio is somewhere else**, paste
+   the code and press **Connect to the station**. There is no relay to fill in.
+
+A new friend can listen and tune. Pick **Transmit too** only for people who are licensed for
+it, it is your station and you answer for it. **Off** cuts one person off at once, the others
+keep their codes. One person can be on at a time. Friends can't push you off, and when one of
+them is on you can press **Take over**. Never give anyone your own station code.
+
+If your relay is from before 0.7.16, download the source code again, run
+`node deploy.mjs same` in its `relay` folder and paste your relay line. The line stays the same.
+
 ### Set up a relay
 
 The relay is a tiny program on your own Cloudflare account. The free plan is enough,
@@ -268,7 +284,8 @@ that's around a day of listening per day.
 Treat the line and the station code like passwords. Sound and commands are encrypted
 between your two computers, so Cloudflare can't listen in or use your radio. If the line
 got out, run `node deploy.mjs hamdesk-1a2b3c4d5e6f7a8b` with your own name to get a new
-one, press **Make a new code** at the radio, and paste both again.
+one, press **Make a new code** at the radio, and paste both again. Friends need their code
+sent again then.
 
 If the free requests run out for the day, HamDesk says so and connects again when they
 come back at midnight UTC. A relay adds a bit of delay, about a tenth of a second here.

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto'
 import WebSocket from 'ws'
 
 /** This computer, where someone's own tunnel comes out. */
@@ -88,7 +88,10 @@ export class Pipe extends EventEmitter implements Sock {
   terminate() { if (this.readyState !== 1) return; this.raw.end(true); this.lost() }
 }
 
-const dial = (at: string, pass: string, as: string) => new WebSocket(`${isOwn(at) ? 'ws' : 'wss'}://${at}/`, { handshakeTimeout: 10000, perMessageDeflate: false, maxPayload: 5 << 20, headers: { authorization: `Bearer ${pass}`, 'x-hamdesk': as } })
+/** What lets one friend into the relay, without the owner's own pass. The relay can check it on its own. */
+export const ticket = (pass: string, id: string) => id + createHmac('sha256', createHash('sha256').update(pass).digest('hex')).update(`friend|${id}`).digest('base64url')
+
+const dial = (at: string, pass: string, as: string, more: Record<string, string> = {}) => new WebSocket(`${isOwn(at) ? 'ws' : 'wss'}://${at}/`, { handshakeTimeout: 10000, perMessageDeflate: false, maxPayload: 5 << 20, headers: { authorization: `Bearer ${pass}`, 'x-hamdesk': as, ...more } })
 
 /** What went wrong at the relay, in words. Empty when it is nothing special. */
 export function relayWhy(e: string): string {
@@ -98,14 +101,15 @@ export function relayWhy(e: string): string {
 }
 
 /** Our way to a station through a relay. */
-export function viaRelay(at: string, pass: string, key: string): Pipe {
-  const w = dial(at, pass, 'guest'), p = new Pipe({ send: d => { if (w.readyState === 1) w.send(d) }, end: now => (now ? w.terminate() : w.close()), full: () => w.bufferedAmount }, key, 'guest')
+export function viaRelay(at: string, pass: string, key: string, take = true, busy: (who: string) => void = () => {}): Pipe {
+  const w = dial(at, pass, 'guest', { 'x-take': take ? '1' : '0' }), p = new Pipe({ send: d => { if (w.readyState === 1) w.send(d) }, end: now => (now ? w.terminate() : w.close()), full: () => w.bufferedAmount }, key, 'guest')
   w.on('open', () => p.hello()); w.on('message', (d, bin) => { if (bin) p.take(d as Buffer) })
+  w.on('unexpected-response', (q, r) => { if (r.statusCode === 423) busy(String(r.headers['x-who'] ?? '')); p.emit('error', new Error(`Unexpected server response: ${r.statusCode}`)); q.destroy(); p.lost() })
   w.on('error', e => p.emit('error', e)); w.on('close', () => p.lost())
   return p
 }
 
-export interface RelayState { s: 'wait' | 'on' | 'no'; why?: string }
+export interface RelayState { s: 'wait' | 'on' | 'no'; why?: string; old?: boolean }
 /** The station's end. Stays at the relay and waits for someone to come. */
 export class RelayPost {
   private w?: WebSocket
@@ -116,35 +120,51 @@ export class RelayPost {
   private dead = false
   private heard = 0
   private tick: NodeJS.Timeout
-  constructor(private at: string, private pass: string, private key: string, private join: (p: Pipe) => void, private tell: (s: RelayState) => void, private every = 20000) {
+  private ids: string[] = []
+  private ack?: NodeJS.Timeout
+  /** keyOf: '' is the owner, anything else a friend. knock: a friend tried while the owner is on. */
+  constructor(private at: string, private pass: string, private o: { keyOf: (who: string) => string | undefined; join: (p: Pipe, who: string) => void; knock: (who: string) => void }, private tell: (s: RelayState) => void, private every = 20000) {
     this.tick = setInterval(() => { const w = this.w; if (w?.readyState !== 1) return; if (Date.now() - this.heard > this.every * 2.2) w.terminate(); else w.send('p') }, every)
     this.go()
+  }
+  /** Tells the relay which friends may come in. A relay from before that says nothing back. */
+  allow(ids: string[]) {
+    this.ids = ids
+    const w = this.w
+    if (w?.readyState !== 1) return
+    w.send(`g:${ids.join(',')}`); clearTimeout(this.ack)
+    this.ack = setTimeout(() => { if (this.w === w && w.readyState === 1) this.tell({ s: 'on', old: true }) }, 5000)
   }
   private go() {
     if (this.dead) return
     const w = this.w = dial(this.at, this.pass, 'station')
     let why = 'The relay does not answer. HamDesk keeps trying.', busy = false
-    w.on('open', () => { this.goes = 0; this.heard = Date.now(); this.tell({ s: 'on' }) })
+    w.on('open', () => { this.goes = 0; this.heard = Date.now(); this.tell({ s: 'on' }); this.allow(this.ids) })
     w.on('error', e => { if (/\b403\b/.test(e.message)) why = 'This relay does not know this station. Paste its line again'; else { const x = relayWhy(e.message); busy = /response: (429|5)/.test(e.message); if (x) why = x } })
     w.on('message', (d, bin) => {
       this.heard = Date.now()
       if (bin) { this.p?.take(d as Buffer); return }
-      const m = d.toString().match(/^([ox]):(\d+)$/)
+      const t = d.toString()
+      if (t === 'g') { clearTimeout(this.ack); return }
+      if (t.startsWith('w:')) { this.o.knock(t.slice(2)); return }
+      const m = t.match(/^([ox]):(\d+)(?::([\w-]{12}))?$/)
       if (!m) return
       if (m[1] === 'x') { if (+m[2] === this.id) this.drop(); return }
       this.drop()
+      const who = m[3] ?? '', key = this.o.keyOf(who)
+      if (!key) { w.send(`x:${m[2]}`); return }
       const id = this.id = +m[2], h = Buffer.alloc(4)
       h.writeUInt32BE(id)
-      const p = this.p = new Pipe({ send: b => { if (w.readyState === 1) w.send(Buffer.concat([h, b])) }, end: () => { if (w.readyState === 1) w.send(`x:${id}`) }, full: () => w.bufferedAmount }, this.key, 'station', 60)
-      p.hello(); this.join(p)
+      const p = this.p = new Pipe({ send: b => { if (w.readyState === 1) w.send(Buffer.concat([h, b])) }, end: () => { if (w.readyState === 1) w.send(`x:${id}`) }, full: () => w.bufferedAmount }, key, 'station', 60)
+      p.hello(); this.o.join(p, who)
     })
     w.on('close', () => {
-      this.drop()
+      this.drop(); clearTimeout(this.ack)
       if (this.dead || this.w !== w) return
       this.tell({ s: why.startsWith('This') ? 'no' : 'wait', why })
       this.t = setTimeout(() => this.go(), busy ? 30000 : Math.min(30000, 1000 * 2 ** Math.min(5, this.goes++)))
     })
   }
   private drop() { const p = this.p; this.p = null; this.id = -1; p?.lost() }
-  close() { this.dead = true; clearTimeout(this.t); clearInterval(this.tick); const w = this.w; if (w?.readyState === 1) { w.close(); setTimeout(() => w.terminate(), 500).unref() } else w?.terminate(); this.drop() }
+  close() { this.dead = true; clearTimeout(this.t); clearTimeout(this.ack); clearInterval(this.tick); const w = this.w; if (w?.readyState === 1) { w.close(); setTimeout(() => w.terminate(), 500).unref() } else w?.terminate(); this.drop() }
 }

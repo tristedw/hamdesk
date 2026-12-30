@@ -3,7 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import type { Sock } from './relay.ts'
 import { Line, RATE } from '../core/voice.ts'
-import { PROTO, RX, TX, type HostState, type Snap } from '../core/station.ts'
+import { PROTO, RX, TX, type HostState, type Pal, type Snap } from '../core/station.ts'
 
 export const proof = (key: string, who: 'guest' | 'station', a: string, b: string) => createHmac('sha256', key).update(`${who}|${a}|${b}`).digest('base64url')
 export const sameText = (a: unknown, b: string) => { const x = Buffer.from(String(a ?? '')), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y) }
@@ -11,13 +11,17 @@ export const sameText = (a: unknown, b: string) => { const x = Buffer.from(Strin
 type Why = { ok: boolean; why?: string }
 export interface HostTo {
   version: string
-  snap: () => Snap
+  snap: (pal?: Pal) => Snap
   /** may the other end transmit */
   send: () => boolean
   /** seconds one over may last */
   limit: () => number
   /** the calls a guest may make, by name */
   calls: Record<string, (...a: never[]) => unknown>
+  /** what only the owner's own computer may ask for */
+  own: Record<string, (...a: never[]) => unknown>
+  /** a friend came while the owner is on */
+  knock: (p: Pal) => void
   /** why it may not send right now, or empty */
   no: (nr: number, how: 'ptt' | 'cw') => string
   ptt: (nr: number, on: boolean) => Why
@@ -29,6 +33,8 @@ export interface HostTo {
 }
 /** Events worth passing on, spots and logs stay home. */
 export const PASS = new Set(['radio', 'panel', 'meter', 'seek', 'rotor', 'rotorLog', 'scope', 'tx'])
+/** These outlast a visit, so they stay with the owner. */
+const OWNER = new Set(['power', 'menuWrite', 'memWrite'])
 /** These put out power, so they need leave to send. */
 const SENDS = new Set(['cw', 'tuneCw', 'paddle'])
 
@@ -42,6 +48,8 @@ export class Host {
   private srv = http.createServer((_q, s) => { s.writeHead(426).end() })
   private wss = new WebSocketServer({ noServer: true, maxPayload: 65536, perMessageDeflate: false })
   private who: Sock | null = null
+  /** the friend who is on, not set for the owner */
+  pal?: Pal
   private heard = 0
   /** radio the guest is sending on */
   private on = 0
@@ -52,7 +60,7 @@ export class Host {
   private end = 0
   private tick: NodeJS.Timeout
   private strangers = 0
-  constructor(readonly port: number, private key: string, private to: HostTo, onErr: (e: string) => void, private o = { dead: 1000, gone: 8000, tail: 80, slow: 500 }) {
+  constructor(readonly port: number, private key: string, private pals: Pal[], private to: HostTo, onErr: (e: string) => void, private o = { dead: 1000, gone: 8000, tail: 80, slow: 500 }) {
     this.srv.on('upgrade', (q, sk, head) => {
       // browsers always say where a page came from, HamDesk never does. Keeps web pages out.
       if (q.headers.origin || this.strangers >= 4) { sk.destroy(); return }
@@ -63,8 +71,20 @@ export class Host {
     this.tick = setInterval(() => this.watch(), 100)
   }
 
-  /** Someone at the door, from the port or from a relay. */
-  join(w: Sock) {
+  /** Friends changed. Whoever lost their place goes, the owner stays. */
+  friends(l: Pal[]) {
+    this.pals = l
+    const was = this.pal
+    if (!was) { this.again(); return }
+    const now = l.find(p => p.id === was.id && p.key === was.key && p.may !== 'off')
+    if (!now) { this.out('The owner of the station ended your access.'); return }
+    this.pal = now
+    if (now.may !== 'send' && this.on) this.halt('The station only lets you listen now')
+    this.again()
+  }
+  private out(why: string) { const w = this.who; if (!w) return; this.halt(why); this.say(w, { k: 'no', why }); this.leave(); w.close() }
+  /** Someone at the door, from the port or from a relay. The relay knows who: '' is the owner. */
+  join(w: Sock, from?: string) {
     if (this.strangers >= 4) { w.terminate(); return }
     const mine = randomBytes(18).toString('base64url')
     let ok = false, asked = false
@@ -78,22 +98,25 @@ export class Host {
       if (ok) { if (this.who !== w) return; this.heard = Date.now(); if (bin) this.sound(d as Buffer); else this.take(w, d.toString()); return }
       if (bin || asked) return
       asked = true
-      let m: { k?: string; p?: number; n?: string; a?: string; name?: string }
+      let m: { k?: string; p?: number; n?: string; a?: string; name?: string; take?: boolean }
       try { m = JSON.parse(d.toString()) } catch { w.terminate(); return }
       if (m?.k !== 'hi' || typeof m.n !== 'string' || m.n.length < 16) { w.terminate(); return }
-      if (!this.key || !sameText(m.a, proof(this.key, 'guest', mine, m.n))) { no('The station code is wrong or out of date. Copy it again from the station.'); return }
+      const n = m.n, fits = (k: string) => !!k && sameText(m.a, proof(k, 'guest', mine, n)), pal = from === '' ? undefined : this.pals.find(p => p.may !== 'off' && (from === undefined || p.id === from) && fits(p.key)), key = pal?.key ?? this.key
+      if (!pal && (from || !fits(this.key))) { no('The station code is wrong or out of date. Copy it again from the station.'); return }
       if (m.p !== PROTO) { no('The two computers run different versions of HamDesk. Update both.'); return }
+      if (this.who && pal && this.pal?.id !== pal.id) { if (!this.pal) this.to.knock(pal); no('Someone is using the station right now. HamDesk connects when it is free.'); return }
+      if (this.who && !pal && this.pal && m.take === false) { setTimeout(() => { this.say(w, { k: 'busy', who: this.pal?.id ?? '' }); w.close() }, this.o.slow); return }
       known(); ok = true
-      // the newest one wins, the old link may be a dead one
+      // the owner wins, and for one person the newest link, the old one may be dead
       const old = this.who
-      if (old) { this.halt('Someone else connected to the station'); this.who = null; this.say(old, { k: 'no', why: 'Another computer connected to the station.' }); old.close() }
-      this.who = w; this.heard = Date.now(); this.guest = String(m.name || 'Another computer').slice(0, 60)
-      this.say(w, { k: 'ok', a: proof(this.key, 'station', m.n, mine), snap: this.to.snap() })
-      this.to.state({ guest: this.guest, since: Date.now() })
+      if (old) { const why = this.pal && !pal ? 'The owner took over the station.' : 'Another computer connected to the station.'; this.halt(why); this.who = null; this.say(old, { k: 'no', why }); old.close() }
+      this.who = w; this.pal = pal; this.heard = Date.now(); this.guest = pal?.name ?? String(m.name || 'Another computer').slice(0, 60)
+      this.say(w, { k: 'ok', a: proof(key, 'station', m.n, mine), snap: this.to.snap(pal) })
+      this.to.state({ guest: this.guest, pal: pal?.id, since: Date.now() })
     })
     this.say(w, { k: 'hello', p: PROTO, v: this.to.version, n: mine })
   }
-  private leave() { this.halt(''); this.who = null; this.guest = ''; this.to.state({ guest: '', since: 0 }) }
+  private leave() { this.halt(''); this.who = null; this.pal = undefined; this.guest = ''; this.to.state({ guest: '', pal: undefined, since: 0 }) }
 
   private async take(w: Sock, t: string) {
     let m: { t?: number; i?: number; m?: string; a?: unknown[] }
@@ -109,6 +132,8 @@ export class Host {
     const nr = a[0] === 2 ? 2 : 1
     if (name === 'ptt') return this.key1(nr, a[1] === true)
     if (name === 'stop') { this.drop(); this.to.stop(a[0] === 1 || a[0] === 2 ? a[0] : undefined); return }
+    if (Object.hasOwn(this.to.own, name)) { if (this.pal) throw new Error('Only the owner of the station can do that'); return (this.to.own[name] as (...x: unknown[]) => unknown)(...a) }
+    if (this.pal && OWNER.has(name)) throw new Error('Only the owner of the station can change that')
     if (!Object.hasOwn(this.to.calls, name)) throw new Error('The station does not know that one. Update HamDesk there.')
     if (SENDS.has(name) && !(name === 'tuneCw' && !a[1])) {
       const why = this.may() || this.to.no(nr, 'cw')
@@ -122,7 +147,8 @@ export class Host {
   }
   /** is the guest the one who is sending */
   get sends() { return this.on > 0 }
-  private may() { return this.to.send() ? '' : 'The station only lets you listen. Allow sending there first: Settings, Remote station.' }
+  /** Why whoever is on may not send, or empty. */
+  may() { return !this.to.send() ? 'The station only lets you listen. Allow sending there first: Settings, Remote station.' : this.pal && this.pal.may !== 'send' ? 'The owner of the station only lets you listen' : '' }
   private mine(nr: number) { if (!this.on) this.since = Date.now(); this.on = nr }
 
   private key1(nr: number, on: boolean): Why {
@@ -177,7 +203,10 @@ export class Host {
   }
   /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. */
   rx(d: Buffer) { const w = this.who; if (w?.readyState === 1 && d[0] === RX && w.bufferedAmount < 24000) w.send(d) }
-  again() { this.say(this.who, { k: 'snap', snap: this.to.snap() }) }
+  knock(p: Pal) { this.to.knock(p) }
+  /** A line for whoever is on. */
+  note(why: string) { this.say(this.who, { k: 'why', why }) }
+  again() { this.say(this.who, { k: 'snap', snap: this.to.snap(this.pal) }) }
   private say(w: Sock | null, m: object) { if (w?.readyState === 1) w.send(JSON.stringify(m)) }
   close() { clearInterval(this.tick); this.halt('The station closed'); const w = this.who; this.who = null; this.guest = ''; w?.close(); for (const c of this.wss.clients) if (c as Sock !== w) c.terminate(); setTimeout(() => w?.terminate(), 300).unref(); this.srv.close(); this.up = false }
 }

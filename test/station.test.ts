@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import WebSocket from 'ws'
 import { serve, type Running } from '../src/server/http.ts'
-import { relayWhy } from '../src/server/relay.ts'
+import { relayWhy, ticket } from '../src/server/relay.ts'
 import { proof } from '../src/server/host.ts'
 import { Paddle } from '../src/server/paddle.ts'
 import { keyerCfg, rigCfg, type Settings } from '../src/core/settings.ts'
@@ -34,7 +34,7 @@ const start = async (o: (s: Settings) => void = () => {}) => {
   return { r, h: r.hub, seen, rig: () => (r.hub.rigs[0] as Rig), last: (k: string) => seen.filter(x => x[0] === k).at(-1)?.[1] as unknown as Record<string, unknown>, set: (f: (s: Settings) => void) => { const n = structuredClone(r.hub.set); f(n); r.hub.api.setSettings(n) } }
 }
 const station = async (o: { send?: boolean; on?: (s: Settings) => void } = {}) => {
-  const p = ++port, x = await start(s => { s.station.call = 'VE7TXK'; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.audio.voiceOut = ['radio', '']; s.audio.digiOut = ['radio', '']; s.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }]; s.host = { on: true, port: p, key: '', send: o.send ?? true, in: '', relay: '', pass: '' }; o.on?.(s) })
+  const p = ++port, x = await start(s => { s.station.call = 'VE7TXK'; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.audio.voiceOut = ['radio', '']; s.audio.digiOut = ['radio', '']; s.rotors = [{ id: 'rx', name: 'Tower', kind: 'sim', bands: ['20m'], host: '', tcpPort: 0, port: { path: '', baud: 9600 }, offset: 0 }]; s.host = { on: true, port: p, key: '', send: o.send ?? true, in: '', relay: '', pass: '', pals: [] }; o.on?.(s) })
   await wait(() => x.h.host?.up)
   return { ...x, p, key: x.h.set.host.key }
 }
@@ -364,7 +364,7 @@ describe('through a relay', () => {
   })
   it('keeps out a wrong code and a wrong pass', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await via(at, 'x'.repeat(24)), b = await via(at, s.key, x => { x.far.pass = 'y'.repeat(24) })
-    await wait(() => a.h.far?.s.s === 'no' && b.h.far?.s.s === 'no'); expect(a.h.far!.s.why).toContain('code is wrong'); expect(s.last('host').guest).toBeFalsy()
+    await wait(() => a.h.far?.s.s === 'no' && b.h.far?.s.s === 'no'); expect(a.h.far!.s.why).toContain('no longer works'); expect(s.last('host').guest).toBeFalsy()
     const c = await station({ on: x => { x.host.relay = at; x.host.pass = 'z'.repeat(24) } }); await wait(() => (c.last('host') as { relay?: { s: string; why?: string } }).relay?.why?.includes('does not know'))
     expect((s.last('host') as { relay?: { s: string } }).relay?.s).toBe('on')
   })
@@ -385,6 +385,63 @@ describe('through a relay', () => {
     expect(n).toBeLessThan(45)
     await wait(() => (m.h.far!.s.ms ?? 99) < 25)
   })
+})
+describe('friends', () => {
+  const add = async (s: Awaited<ReturnType<typeof start>>, name: string, may: 'listen' | 'send' = 'listen') => { const p = (await s.h.api.pals({ do: 'add', name })).list.at(-1)!; await s.h.api.pals({ do: 'may', id: p.id, may }); return { id: p.id, code: readCode((await s.h.api.pals({ do: 'code', id: p.id })).code!)! } }
+  const come = async (c: NonNullable<ReturnType<typeof readCode>>, o: (s: Settings) => void = () => {}) => { const m = await via(c.relay, c.key, s => { s.far.pass = c.pass; o(s) }); return m }
+  const up = (m: Awaited<ReturnType<typeof start>>) => wait(() => m.h.far?.up, 9000), why = (m: Awaited<ReturnType<typeof start>>, t: string) => wait(() => m.h.far?.s.why?.includes(t), 15000)
+  it('get in with a code of their own and no more than that', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'VE7ABC'), b = await add(s, 'VE7XYZ', 'send')
+    expect(a.code.pass).not.toContain(PASS); expect(JSON.stringify(a.code)).not.toContain(s.key)
+    const m = await come(a.code); await up(m)
+    expect(s.last('host')).toMatchObject({ guest: 'VE7ABC', pal: a.id }); expect(m.h.far!.s).toMatchObject({ owner: false, send: false })
+    const snap = JSON.stringify(m.h.far!.snap); expect(snap).not.toContain(PASS); expect(snap).not.toContain('VE7XYZ'); expect(m.h.far!.snap!.me).toBeUndefined(); expect(m.h.set.station.call).toBe(''); expect(m.h.set.far.pass).toBe(a.code.pass)
+    await wait(() => m.rig()?.s.connected); m.h.api.freq(1, 'A', 14200000); m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.freqA === 14200000 && m.rig().s.mode === 'USB')
+    await m.h.api.ptt(1, true, ''); await nap(200); expect(s.rig().s.ptt).toBe(false)
+    await expect(m.h.api.pals({ do: 'list' })).rejects.toThrow('Only the owner'); for (const c of ['power', 'menuWrite', 'memWrite']) await expect(m.h.far!.call(c, [1])).rejects.toThrow('Only the owner')
+    // the radio's own buttons send too
+    const own = s.rig().ctl.bind(s.rig()); s.rig().ctl = id => (id === 'tune' ? { id, tx: true, send: 'x' } as never : own(id))
+    for (const c of [['ctlDo', 'tune'], ['ctl', 'vox', 1]]) await expect(m.h.far!.call(c[0] as string, [1, ...c.slice(1)])).rejects.toThrow('only lets you listen')
+    // the owner changes their mind while they are on
+    await s.h.api.pals({ do: 'may', id: a.id, may: 'send' }); await wait(() => m.h.far!.s.send); await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt)
+    await s.h.api.pals({ do: 'may', id: a.id, may: 'listen' }); await wait(() => !s.rig().s.ptt); expect(m.h.far!.up).toBe(true)
+    await s.h.api.pals({ do: 'may', id: a.id, may: 'send' }); s.set(x => { x.host.send = false }); await wait(() => !m.h.far!.s.send)
+    expect(b.code.key).not.toBe(a.code.key)
+  }, 20000)
+  it('are gone at once when cut off, and nobody else notices', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A', 'send'), b = await add(s, 'B'), m = await come(a.code); await up(m)
+    await wait(() => m.rig()?.s.connected); m.h.api.mode(1, 'USB'); await wait(() => m.rig().s.mode === 'USB'); await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt)
+    await s.h.api.pals({ do: 'may', id: a.id, may: 'off' }); await wait(() => !s.rig().s.ptt && !m.h.far!.up, 1500); expect(s.last('host').guest).toBe('')
+    await why(m, 'ended your access'); const n = await come(b.code); await up(n); await nap(2500); expect(n.h.far!.up).toBe(true)
+    await s.h.api.pals({ do: 'drop', id: b.id }); await wait(() => !n.h.far!.up); await why(n, 'ended your access'); expect((await s.h.api.pals({ do: 'list' })).list.map(p => p.name)).toEqual(['A'])
+  }, 30000)
+  it('never push the owner off, and wait for each other', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'VE7ABC'), b = await add(s, 'B'), me = await via(at, s.key); await up(me)
+    const m = await come(a.code); await why(m, 'Someone is using'); expect(me.h.far!.up).toBe(true); expect(m.h.far!.s.busy).toBeUndefined()
+    await wait(() => me.seen.some(e => e[0] === 'alert' && JSON.stringify(e[1]).includes('VE7ABC would like')))
+    // the owner sees everyone from there and can change it, and stays connected
+    expect(await me.h.api.pals({ do: 'list' })).toMatchObject({ relay: true, old: false, list: [{ name: 'VE7ABC', on: false }, { name: 'B' }] })
+    await me.h.api.pals({ do: 'add', name: 'C' }); expect(readCode((await me.h.api.pals({ do: 'code', id: a.id })).code!)).toEqual(a.code); await nap(300); expect(me.h.far!.up).toBe(true)
+    me.set(dropFar); await wait(() => !s.last('host').guest); m.h.far!.takeOver(); await up(m)
+    const n = await come(b.code); await why(n, 'Someone is using'); expect(m.h.far!.up).toBe(true); n.set(dropFar)
+    // back again: told who is on, and in charge when wanted
+    const you = await via(at, s.key); await up(you).catch(() => {}); expect(you.h.far!.up).toBe(false); expect(you.h.far!.s.busy).toBe('a friend'); expect(m.h.far!.up).toBe(true)
+    you.h.api.farTake(); await up(you); await wait(() => !m.h.far!.up); await nap(2500); expect(you.h.far!.up).toBe(true); expect((await you.h.api.pals({ do: 'list' })).list[0].seen).toBeGreaterThan(Date.now() - 60000)
+  }, 60000)
+  it('can not pose as the station or make up a code', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at), a = await add(s, 'A'), dial = (pass: string, as: string, more = {}) => new Promise<number>(f => { const w = new WebSocket(`ws://${at}/`, { headers: { authorization: `Bearer ${pass}`, 'x-hamdesk': as, ...more } }); w.on('open', () => { w.close(); f(101) }); w.on('unexpected-response', (_q, x) => f(x.statusCode!)); w.on('error', () => f(0)) })
+    expect(await dial(a.code.pass, 'station')).toBe(403); expect(await dial(a.code.pass, 'station', { 'x-who': '' })).toBe(403); expect(await dial('AAAAAAAAAAAA' + a.code.pass.slice(12), 'guest', { 'x-who': '' })).toBe(403)
+    expect(await dial(ticket('q'.repeat(32), a.id), 'guest')).toBe(403); expect(await dial(ticket(PASS, 'AAAAAAAAAAAA'), 'guest')).toBe(403)
+    // the right door with somebody else's key
+    const b = await add(s, 'B'), m = await come({ ...a.code, key: b.code.key }); await why(m, 'no longer works'); expect(s.last('host').guest).toBeFalsy()
+    expect((s.last('host') as { relay?: { s: string } }).relay?.s).toBe('on')
+  }, 20000)
+  it('wait and get in over a plain link too, and an old relay says so', async () => {
+    const r = AT ? null : await relay(++port, PASS, { old: true }); if (!r) return
+    open.push(() => r.close()); const s = await over(r.at); await wait(() => (s.last('host') as { relay?: { old?: boolean } }).relay?.old, 7000); expect((await s.h.api.pals({ do: 'list' })).old).toBe(true)
+    const a = await add(s, 'A'), me = await start(x => { x.far.port = s.p; x.far.key = s.key; useFar(x) }), pal = () => start(x => { x.far.port = s.p; x.far.key = a.code.key; useFar(x) })
+    await up(me); const p = await pal(); await why(p, 'Someone is using'); expect(me.h.far!.up).toBe(true)
+  }, 25000)
 })
 it('the code can carry the relay', () => {
   expect(readCode(makeCode(8454, 'abc-DEF_1234567890', 'a.b.workers.dev', PASS))).toEqual({ port: 8454, key: 'abc-DEF_1234567890', relay: 'a.b.workers.dev', pass: PASS })
@@ -424,7 +481,7 @@ describe('connecting by itself', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), up = (d: string) => serve({ dir: d, ui: 'src/ui', data: 'data', version: '0.0.1' }), d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), p = ++port
     open.push(() => { for (const d of [dir, d2]) fs.rmSync(d, { recursive: true, force: true }) })
     let a = await up(dir), b = await up(d2)
-    const s = structuredClone(a.hub.set); s.udpIn = s.wsjt.on = s.wsjt.rigctl = false; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.host = { on: true, port: p, key: '', send: true, in: '', relay: '', pass: '' }; a.hub.api.setSettings(s)
+    const s = structuredClone(a.hub.set); s.udpIn = s.wsjt.on = s.wsjt.rigctl = false; s.rigs[0] = { ...rigCfg(1), kind: 'sim', name: 'Practice', model: 'Practice' }; s.host = { on: true, port: p, key: '', send: true, in: '', relay: '', pass: '', pals: [] }; a.hub.api.setSettings(s)
     const t = structuredClone(b.hub.set); t.udpIn = t.wsjt.on = t.wsjt.rigctl = false; t.far.port = p; t.far.key = a.hub.set.host.key; t.far.mic = 'mymic'; useFar(t); b.hub.api.setSettings(t)
     await wait(() => b.hub.far?.up); await b.close(); await a.close()
     b = await up(d2); await nap(700); a = await up(dir); open.push(() => a.close(), () => b.close())

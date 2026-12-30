@@ -61,6 +61,12 @@ export class PaddleBox extends EventEmitter<{ state: [PaddleState]; key: [boolea
     if (page) { this.drop(); this.put({ s: 'wait', takes: false, old: true, why: 'The old keyer web page is running and has the keyer. Turn it off, HamDesk does all of it now.' }) }
     else {
       if (this.s.old) this.put({ old: undefined, why: undefined })
+      // now and then a pulled plug goes unnoticed, so see if the board is still there
+      if (this.link && !this.path) {
+        const all = await (this.o.list ?? pads)().catch(() => null)
+        if (stale()) return
+        if (all && this.s.port && !all.includes(this.s.port)) { this.drop(); this.lost('The keyer was unplugged') }
+      }
       if (!this.link) {
         let at = this.path
         if (!at) {

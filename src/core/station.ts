@@ -15,14 +15,22 @@ export interface Snap {
   call: string; send: boolean; so: Settings['so']
   /** who the station belongs to, for a new copy at the other end */
   me?: Settings['station']
+  /** the other end is the owner's own computer, not a friend */
+  owner?: boolean
+  /** everyone with a code, for the owner only */
+  pals?: { id: string; name: string }[]
   /** a shorter way here, for next time */
   relay?: { at: string; pass: string }
   rigs: { name: string; model: string; on: boolean }[]
   radios: RadioState[]; panels: PanelState[]
   rotors: { c: RotorCfg; s: RotorState; lines: RotorLine[] }[]
 }
-export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; ms?: number; call?: string; send?: boolean; by?: 'direct' | 'relay' }
-export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string } }
+export interface FarState { s: 'off' | 'wait' | 'on' | 'no'; why?: string; ms?: number; call?: string; send?: boolean; by?: 'direct' | 'relay'; owner?: boolean; /** friend who is on right now, so we did not push in */ busy?: string }
+export interface HostState { on: boolean; up: boolean; guest: string; since: number; why?: string; /** id of the friend who is on */ pal?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string; /** it is from before friends */ old?: boolean } }
+/** A friend with a code of their own. */
+export interface Pal { id: string; name: string; key: string; may: 'off' | 'listen' | 'send' }
+export interface PalList { list: { id: string; name: string; may: Pal['may']; on: boolean; /** last time here */ seen?: number }[]; relay: boolean; old: boolean; send: boolean; code?: string }
+export type PalAsk = { do: 'list' } | { do: 'add'; name: string } | { do: 'may'; id: string; may: Pal['may'] } | { do: 'code' | 'drop'; id: string }
 
 export const makeCode = (port: number, key: string, relay = '', pass = '') => `hamdesk-${port}-${key}${relay && pass ? `@${relay}/${pass}` : ''}`
 /** The line a relay prints when it is set up: address/pass. */

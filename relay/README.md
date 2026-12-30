@@ -11,4 +11,6 @@ The other computer gets it from the station.
 
 - That line works like a password. Without it the relay lets nobody in
 - Sound and commands are encrypted between the two HamDesks, Cloudflare only sees when and how much
-- For a new line run `node deploy.mjs <name>` with the name you have, the old line stops working
+- Friends get a code of their own from HamDesk, never give them this line. HamDesk tells the relay who may come in
+- To update the relay and keep the line run `node deploy.mjs same` and paste the line you have
+- For a new line run `node deploy.mjs <name>` with the name you have, the old line and the codes of your friends stop working
