@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { BINS, Lines, centerFor, fftFor, noneWhy, sdrCfg, sdrPrograms, sdrWhy, usbSdrs, windowFor, type SdrCfg, type SdrKind, type SdrLine, type SdrState } from '../src/core/sdr.ts'
+import { ifOf } from '../src/core/iftap.ts'
 import { SdrDesk } from '../src/server/sdr/desk.ts'
 import { Blocks, reader } from '../src/server/sdr/usb.ts'
 import { Bursts } from '../src/server/sdr/base.ts'
@@ -124,6 +125,7 @@ describe('on the IF of the radio', () => {
     const { x } = await tap(67.899e6, -1, { off: 1500 }, { tap: 'if', ifHz: 67.899e6, flip: true, known: true }); x.dial = 14.1004e6; await x.on(); await wait(() => shows(x.last(), 14.0989e6))
     const c = x.d.lineUp(14.0989e6); expect(c.off).toMatchObject({ U: 1500, L: -1500, C: 0 }); x.c = { ...x.c, ...c }; await wait(() => shows(x.last(), 14.1004e6)); expect(() => x.d.lineUp(14.3e6)).toThrow('too far off')
   })
+  it('does not make up an IF for a radio it does not know', () => { expect(ifOf('')).toBe(0); expect(ifOf('Yaesu FT-450D')).toBe(67.899e6); expect(ifOf('Kenwood TS-590')).toBe(73.095e6) })
   it('says when the SDR does not reach the IF', async () => { const { x } = await tap(67.899e6, 1, {}, { tap: 'if', ifHz: 2e9 }); x.view(); await wait(() => x.d.s.s === 'no'); expect(x.d.s.why).toContain('can not tune to 2000 MHz') })
 })
 

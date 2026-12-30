@@ -6,7 +6,7 @@ export const IFS: [string, number, RegExp][] = [
   ['Yaesu FT-450, FT-450D', 67899000, /FT-450/], ['Yaesu FT-817, 818, 857, 897', 68330000, /FT-8(17|18|57|97)/], ['Yaesu FT-891, 950, 991, 991A, 2000', 69450000, /FT-(891|950|991|2000)/],
   ['Yaesu FTDX1200, FTDX9000', 40455000, /FTDX(1200|9000)/], ['Yaesu FT-890, 900', 70455000, /FT-(890|900)\b/],
   ['Icom IC-718, 7200, 9100, 756PRO II, 756PRO III', 64455000, /IC-(718|7200|9100|756PROI)/], ['Icom IC-706', 69011500, /IC-706/], ['Icom IC-7100', 124487000, /IC-7100/], ['Icom IC-735, 745', 70451500, /IC-7[34]5\b/],
-  ['Kenwood TS-480, TS-590', 73095000, /TS-(480|590)/], ['Kenwood TS-590, the other path', 11374000, /^$/], ['Kenwood TS-570, 850, 950', 73050000, /TS-(570|850|950)/], ['Kenwood TS-440', 45050000, /TS-440/], ['Kenwood TS-430', 48055000, /TS-430/],
+  ['Kenwood TS-480, TS-590', 73095000, /TS-(480|590)/], ['Kenwood TS-590, the other path', 11374000, /(?!)/], ['Kenwood TS-570, 850, 950', 73050000, /TS-(570|850|950)/], ['Kenwood TS-440', 45050000, /TS-440/], ['Kenwood TS-430', 48055000, /TS-430/],
   ['Elecraft K3, K3S', 8215000, /\bK3S?\b/],
 ]
 export const ifOf = (model: string) => IFS.find(x => x[2].test(model))?.[1] ?? 0
