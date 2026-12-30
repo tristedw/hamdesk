@@ -5,7 +5,7 @@ Trained on
   Enhancement of Speech Transmitted over HF links", Heitkaemper, Schmalenstroeer,
   Ullmann, Ion, Haeb-Umbach (Paderborn University, Plath GmbH), https://doi.org/10.5281/zenodo.4247491, CC BY 4.0.
   Changed: for the voice filter the speech was cut out and only the noise used. The
-  detector, which picks voice or CW, also used the voice recordings. Level adjusted,
+  detector, which picks voice or CW, also used the voice recordings. Resampled, level adjusted,
   filtered, mixed.
 
   Clean speech from the LibriSpeech ASR corpus, Panayotov, Chen, Povey, Khudanpur, 2015,
