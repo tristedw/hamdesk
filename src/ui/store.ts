@@ -68,6 +68,7 @@ let tid = 1
 export function toast(text: string, level: Toast['level'] = 'info', act?: Toast['act']) {
   const old = get().toasts.find(t => t.text === text)
   if (old) return
+  if (/Ask for control first/.test(text)) act ??= { label: 'Ask for control', run: () => { rpc.farTurn({ do: 'ask' }).catch(fail) } }
   const id = tid++
   put(s => ({ toasts: [...s.toasts.slice(-3), { id, text, level, act }] }))
   setTimeout(() => drop(id), level === 'error' ? 9000 : act ? 8000 : 4500)

@@ -313,11 +313,14 @@ export class Host {
     const air = this.on > 0 || this.to.busy(1) || this.to.busy(2), ms = this.to.idle() * 60000
     if (air !== this.air) { this.air = air; this.push() }
     if (op) {
+      const n = ms ? this.next() : null, rest = Math.min(60000, ms / 2)
       if (air) this.act()
+      // asked, and nobody there to answer
+      else if (n && now - Math.max(n.asks, this.last) > rest) this.pass(n, `${this.called(n)} asked for control and got no answer, so they have it now`)
       // alone, nobody needs the radio
       else if (!ms || this.links.size < 2) { if (this.warned) this.act() }
-      else if (!this.warned) { if (now - this.last > ms - Math.min(60000, ms / 2)) { this.warned = now; this.push() } }
-      else if (now - this.warned > Math.min(60000, ms / 2)) this.pass(this.next(), 'You did nothing for a while, so you only listen now. Touch the radio to take it back if it is free.')
+      else if (!this.warned) { if (now - this.last > ms - rest) { this.warned = now; this.push() } }
+      else if (now - this.warned > rest) this.pass(this.next(), 'You did nothing for a while, so you only listen now. Touch the radio to take it back if it is free.')
     }
     if (!this.on || !this.op) return
     if (now - this.op.heard > this.o.dead) this.halt('The link went quiet, so the station stopped sending')

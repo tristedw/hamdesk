@@ -523,10 +523,15 @@ describe('friends', () => {
   it('someone who does nothing gives way, but never while sending', async () => {
     const r = await meet(), at = r?.at ?? AT, s = await over(at, x => { x.host.idle = 0.03 }), a = await add(s, 'A', 'send'), b = await add(s, 'B'), m = await come(a.code); await is(m, 'on'); await nap(2500); expect(role(m)).toBe('on')
     await wait(() => m.rig()?.s.connected); m.h.api.mode(1, 'USB'); await wait(() => m.rig().s.mode === 'USB'); await m.h.api.ptt(1, true, ''); await wait(() => s.rig().s.ptt); const n = await come(b.code); await is(n, 'listens'); await turn(n, { do: 'ask' }); await nap(3000); expect(role(m)).toBe('on')
-    await m.h.api.ptt(1, false, ''); await wait(() => m.h.far!.s.crowd!.soon, 4000); await turn(m, { do: 'stay' }); await wait(() => !m.h.far!.s.crowd!.soon); expect(role(m)).toBe('on')
-    await is(n, 'on', 4000); await is(m, 'listens'); await said(m, 'did nothing for a while')
+    await turn(n, { do: 'cancel' }); await m.h.api.ptt(1, false, ''); await wait(() => m.h.far!.s.crowd!.soon, 4000); await turn(m, { do: 'stay' }); await wait(() => !m.h.far!.s.crowd!.soon); expect(role(m)).toBe('on')
+    await is(m, 'free', 4000); await said(m, 'did nothing for a while'); await turn(n, { do: 'take' }); await is(m, 'listens')
     s.set(x => { x.host.idle = 0 }); await nap(2500); expect(role(n)).toBe('on')
   }, 40000)
+  it('gives way to someone who asks when nobody is there to answer', async () => {
+    const r = await meet(), at = r?.at ?? AT, s = await over(at, x => { x.host.idle = 0.05 }), a = await add(s, 'A'), me = await via(at, s.key); await is(me, 'on'); await wait(() => me.rig()?.s.connected)
+    const busy = setInterval(() => me.h.far!.call('ctl', [1, 'af', 20]).catch(() => {}), 200); open.push(() => clearInterval(busy)); const m = await come(a.code); await is(m, 'listens'); await turn(m, { do: 'ask' }); await nap(2500); expect(role(me)).toBe('on')
+    clearInterval(busy); await is(m, 'on', 2500); await said(me, 'got no answer'); await is(me, 'listens')
+  }, 20000)
   it('a full house costs the relay no more than one', async () => {
     const r = await meet(); if (!r) return
     const s = await over(r.at), me = await via(r.at, s.key); await is(me, 'on')

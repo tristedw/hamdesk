@@ -28,7 +28,7 @@ export function Crew() {
   return <div className={'crew' + (op && c.tx ? ' air' : '')} role="status">
     <b className="cut">{op ? `${op.name} is ${c.tx ? 'sending' : 'operating'}` : 'Nobody is operating'}</b>
     <span className="cut">{op ? `You listen in${rest.length ? ` with ${names(rest)}` : ''}` : 'Whoever touches the radio first has control'}</span>
-    {op && (asked ? <><span>You asked for control</span><button className="b sm" onClick={() => turn({ do: 'cancel' })}>Never mind</button></> : <button className={'b sm' + (owner ? '' : ' main')} onClick={() => turn({ do: 'ask' })}>Ask for control</button>)}
+    {op && (asked ? <><span>You asked for control, waiting for an answer</span><button className="b sm" onClick={() => turn({ do: 'cancel' })}>Never mind</button></> : <button className={'b sm' + (owner ? '' : ' main')} onClick={() => turn({ do: 'ask' })}>Ask for control</button>)}
     {(owner || !op) && <button className="b sm main" onClick={() => turn({ do: 'take' })}>Take control</button>}
   </div>
 }

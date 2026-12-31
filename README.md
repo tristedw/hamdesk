@@ -302,7 +302,8 @@ One person has control, the others listen in: they hear what the radio hears and
 the meters and the waterfall. While the radio sends they see who it is. A bar at the top of
 the window says who is there:
 
-- **Ask for control** asks the one operating, who can press **Hand over** or **Not now**
+- **Ask for control** asks the one operating, who can press **Hand over** or **Not now**. If they
+  do nothing for a minute, you get it (not when the setting below is on Never)
 - **Take control** is for you, and for anyone when nobody is operating
 - **Just listen in** gives control away and stays connected
 
