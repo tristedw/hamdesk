@@ -57,6 +57,8 @@ describe('noise canceller', () => {
     for (const k of ['ssb', 'cw'] as const) for (const times of [2, TOGETHER]) {
       const i = info.models[k] as ModelInfo, x = f32(`test/noise/${k}-in.f32`), want = f32(`test/noise/${k}-out.f32`), m = new Plain(new Uint8Array(fs.readFileSync(DIR + i.file)), i, times), y = new Float32Array(m.hop)
       expect(m.hop).toBe(i.hop * times)
+      // one step done in the app instead of the kernel and old processors get the slow way
+      expect(m.image(), `${k} can run in the helper`).toBeTruthy()
       for (let go = 0; go < 2; go++) {
         let worst = 0
         m.reset()

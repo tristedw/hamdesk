@@ -191,6 +191,9 @@ export class Plain implements Filter {
       // history + newest frame, looked at by one filter and kept for next time: turn it into a ring instead of moving it all along
       if (n.op === 'Concat' && n.a.axis === 2 && i.length === 2 && i[0]!.d.length === 4 && i[1]!.d[2] === 1 && this.info.states.some(s => s.input === n.in[0]) && used.get(n.in[0])!.length === 1) {
         const u = used.get(n.out[0]) ?? [], conv = u.find(x => x.op === 'Conv' && x.in[0] === n.out[0]), cut = u.find(x => x.op === 'Slice'), kept = i[0]!.d[2]
+        // newer files have the weights in steps of their own, which may come after this one
+        for (const q of conv?.in.slice(1) ?? []) { const c = by.get(q); if (c?.op === 'Constant') add(c, f) }
+        this.t = sets[f]
         const w = conv && this.t.get(conv.in[1])!, s = cut && cut.in.slice(1).map(x => this.constant(x, by)), dil = (conv?.a.dilations as number[])?.[0] ?? 1
         if (conv && cut && w && s && u.length === 2 && ends.get(cut.out[0]) === n.in[0] && !used.get(cut.out[0]) && w.d[3] === 1 && (w.d[2] - 1) * dil === kept && !((conv.a.pads as number[]) ?? []).some(Boolean) && ((conv.a.strides as number[]) ?? [1, 1]).every(x => x === 1) && (s[0]?.[0] === 1 || s[0]?.[0] === -kept) && (s[1]?.[0] ?? 0) >= kept + 1 && s[2]?.[0] === 2 && (s[3]?.[0] ?? 1) === 1) {
           rings.add(n.in[0]); this.ring(conv, i[1]!, kept + 1, dil); for (const m of made) m.add(cut); made[f].add(conv); inRing.add(cut); return
@@ -266,6 +269,14 @@ export class Plain implements Filter {
       })
       // a row can spill up to three values into the next one, which is written right after
       for (let q = 0; q < N; q++) for (let r = 0; r < m; r++) this.do(VM, k, n, pa[q] + r * k * 4, wp + ib[q] * k * g * 4, y.p + (q * m + r) * n * 4)
+    } else if (a.fixed) {
+      // each row out is a few rows of b, scaled and added up
+      const w = this.vals(a), row = this.room(up4(n))
+      for (let q = 0; q < N; q++) for (let r = 0; r < m; r++) for (let i = 0, to = y.p + (q * m + r) * n * 4; i < k; i++) {
+        const g = w[((pa[q] - a.p) >> 2) + r * k + i], from = b.p + (ib[q] * k + i) * n * 4
+        if (!i) this.do(LINE, n, from, to, bits(g), 0)
+        else { if (g !== 1) this.do(LINE, n, from, row, bits(g), 0); this.do(SAME, n, to, g === 1 ? from : row, to, 1, 1, TWO.indexOf('Add')) }
+      }
     } else this.steps.push(() => { const { f } = this; for (let q = 0; q < N; q++) for (let r = 0; r < m; r++) for (let j = 0; j < n; j++) { let s = 0; for (let i = 0; i < k; i++) s += f[(pa[q] >> 2) + r * k + i] * f[(b.p >> 2) + (ib[q] * k + i) * n + j]; f[(y.p >> 2) + (q * m + r) * n + j] = s } })
     return y
   }
