@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { geoAzimuthalEquidistant, geoCircle, geoEquirectangular, geoGraticule10, geoPath } from 'd3-geo'
 import { feature } from 'topojson-client'
 import type { Topology, GeometryCollection } from 'topojson-specification'
@@ -6,13 +6,18 @@ import world from 'world-atlas/countries-110m.json'
 import { cty, get, histMap, useS } from '../store.ts'
 import { gridToLL, llToGrid, subsolar } from '../../core/geo.ts'
 import { jump, spotKind, spotOk, whereIs } from '../logic.ts'
+import Aprs from './Aprs.tsx'
 import { Seg, menu, tick, useSize, useView, khz } from '../bits.tsx'
 
 const topo = world as unknown as Topology<{ countries: GeometryCollection }>, land = feature(topo, topo.objects.countries)
 type V = 'flat' | 'beam' | 'grids'
 export default function MapPanel() {
+  const [v, setV] = useView<V | 'aprs'>('map.v', 'flat'), top = <Seg v={v} o={[['flat', 'World and daylight'], ['beam', 'Beam headings'], ['grids', 'Grids'], ['aprs', 'APRS']]} set={setV} />
+  return v === 'aprs' ? <Aprs top={top} /> : <World v={v} top={top} />
+}
+function World({ v, top }: { v: V; top: ReactNode }) {
   const st = useS(s => s.set.station), spots = useS(s => s.spots), rev = useS(s => s.rev), eng = useS(s => s.eng), t = useS(s => Math.floor(s.tick / 30)), rot = useS(s => s.rotor), call = useS(s => s.en[s.act].call), act = useS(s => s.act)
-  const [v, setV] = useState<V>('flat'), [ref, { w, h }] = useSize<HTMLDivElement>(), [hide, setHide] = useView<string[]>('map.hide', []), has = (x: string) => !hide.includes(x)
+  const [ref, { w, h }] = useSize<HTMLDivElement>(), [hide, setHide] = useView<string[]>('map.hide', []), has = (x: string) => !hide.includes(x)
   const ctx = (e: React.MouseEvent) => menu(e, ([['night', 'Night'], ['sun', 'Sun'], ['lines', 'Equator and tropics'], ['worked', 'Worked stations'], ['spots', 'Spots']] as const).map(([k, l]) => ({ l: tick(has(k), l), run: () => setHide(has(k) ? [...hide, k] : hide.filter(x => x !== k)) })))
   const me = gridToLL(st.grid) ?? (e => (e ? ([e.lat, e.lon] as [number, number]) : [40, -95] as [number, number]))(cty.c.lookup(st.call))
   const proj = useMemo(() => (v === 'beam' ? geoAzimuthalEquidistant().rotate([-me[1], -me[0]]).fitExtent([[10, 10], [w - 10, h - 10]], { type: 'Sphere' }).clipAngle(179.9) : v === 'grids' ? geoEquirectangular().rotate([-Math.max(-165, Math.min(165, me[1])), 0]).scale(Math.max(w, h) * 1.25).center([0, me[0]]).translate([w / 2, h / 2]) : geoEquirectangular().fitSize([w, h], { type: 'Sphere' })), [v, w, h, me[0], me[1]])
@@ -25,7 +30,7 @@ export default function MapPanel() {
   }, [eng, rev, spots])
   const grids = useMemo(() => { if (v !== 'grids') return []; const o: { g: string; got: boolean; a: [number, number] }[] = [], got = new Set((eng?.qsos ?? []).map(q => (q.x.grid ?? '').slice(0, 4).toUpperCase())); for (let la = Math.floor(me[0]) - 12; la <= me[0] + 12; la++) for (let lo = Math.floor(me[1] / 2) * 2 - 34; lo <= me[1] + 34; lo += 2) { if (la < -89 || la > 88) continue; const L = ((lo + 540) % 360) - 180, g = llToGrid(la + 0.5, L + 1, 4); o.push({ g, got: got.has(g), a: [la, lo] }) } return o }, [v, eng, rev, me[0], me[1]])
   const to = call.length > 2 ? whereIs(call).e : null, C = { mult: '#e0503f', dbl: '#3fae69', qso: '#4d86dc' } as Record<string, string>
-  return <div className="p"><div className="bar"><Seg v={v} o={[['flat', 'World and daylight'], ['beam', 'Beam headings'], ['grids', 'Grids']]} set={setV} /><span className="grow" /><span className="dim">{pts.sp.length} spotted</span></div>
+  return <div className="p"><div className="bar">{top}<span className="grow" /><span className="dim">{pts.sp.length} spotted</span></div>
     <div className="scroll" ref={ref} style={{ overflow: 'hidden' }}>{w > 0 && <svg width={w} height={h} onContextMenu={ctx} style={{ background: 'var(--well)' }}>
       {v === 'beam' && <path d={path({ type: 'Sphere' }) ?? ''} fill="var(--panel)" stroke="var(--line)" />}
       <path d={path(geoGraticule10()) ?? ''} fill="none" stroke="var(--line)" strokeWidth={0.5} /><path d={path(land) ?? ''} fill="#7f9a8c" stroke="var(--well)" strokeWidth={0.5} />

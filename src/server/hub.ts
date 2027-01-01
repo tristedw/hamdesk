@@ -33,6 +33,10 @@ import { HoldKey } from './holdkey.ts'
 import { RemoteMic } from './remotemic.ts'
 import { Host } from './host.ts'
 import { SdrDesk } from './sdr/desk.ts'
+import { AprsDesk } from './aprs.ts'
+import { Tiles } from './tiles.ts'
+import { aprsLogin, readAt } from '../core/aprs.ts'
+import { gridToLL } from '../core/geo.ts'
 import { flips, ifOf } from '../core/iftap.ts'
 import type { SdrCfg, SdrFound, SdrState, SdrView } from '../core/sdr.ts'
 import { isOwn, RelayPost, ticket } from './relay.ts'
@@ -137,6 +141,8 @@ export class Hub {
     if (last) this.open(last)
     this.hookSpots()
     this.palVox = this.store.get('palVox') ?? []
+    this.aprs = new AprsDesk(path.join(dir, 'aprs.json'), { state: s => this.emit('aprsState', s), add: (add, del) => this.emit('aprs', { add, del }) })
+    this.tiles = new Tiles(path.join(dir, 'tiles'), () => this.set.aprs.tileUrl)
     this.applyAll()
     this.timers.push(setInterval(() => this.spots.sweep(this.set.filter.minutes), 20000))
     this.timers.push(setInterval(() => this.radioUdp(true), 10000))
@@ -205,7 +211,7 @@ export class Hub {
   }
 
   // ---- hardware
-  applyAll() { this.applyFar(); this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors(); this.applyPaddle() }
+  applyAll() { this.applyFar(); this.applyRigs(); this.applyTalk(); this.applyClusters(); this.applyNet(); this.applyAux(); this.applyRotors(); this.applyPaddle(); this.applyAprs() }
 
   private live(nr: number) { const r = this.rigs[nr - 1]; if (r && !r.s.connected) throw new Error(r.s.power ? 'The radio is off' : r.s.error || 'The radio is not answering') }
   private putMode(nr: number, mode: string) { const r = this.rigs[nr - 1]; const g = group(mode); const m = mode === 'SSB' ? ssbMode(this.radios()[nr - 1].freqA) : mode; if (r) { const hw = g === 'DG' && m !== 'RTTY' ? this.set.digi.dataMode : m; const send = this.set.digi.engine === 'builtin' && this.set.digi.fsk[nr - 1].kind === 'afsk' && m === 'RTTY' && this.set.ptt[nr - 1] !== 'none' ? 'LSB' : hw; r.s.soft = send !== m ? [m, send] : undefined; r.setMode(send, (g === 'DG' || (g === 'PH' && this.set.rigs[nr - 1].voiceData)) && (send === 'USB' || send === 'LSB')); this.emit('radio', r.s) } else { this.manual[nr - 1].mode = m; this.emit('radio', { ...this.manual[nr - 1] }) } }
@@ -589,7 +595,7 @@ export class Hub {
       else if (had && !f.hands) for (const nr of [1, 2]) this.farNo(nr, '')
       was = s.s; had = f.hands
     })
-    f.on('snap', x => { if (x.pals) this.store.set('pals', x.pals); const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s) })
+    f.on('snap', x => { if (x.pals) this.store.set('pals', x.pals); const s = structuredClone(this.set); if (fitFar(s, x)) this.api.setSettings(s); this.applyAprs() })
     f.on('halt', (nr, why) => this.farNo(nr, why)); f.on('why', w => this.alert('warn', w)); f.on('say', w => this.alert('info', w))
     f.on('rx', d => this.toWindow(d))
     f.on('ev', (k, v) => {
@@ -618,6 +624,18 @@ export class Hub {
     },
     save: c => { void this.api.sdrCfg(c) },
   })
+
+  // ---- APRS
+  private aprs: AprsDesk
+  tiles: Tiles
+  /** Each computer asks the APRS server itself, so none of it has to go over the station link. */
+  private applyAprs() {
+    const c = this.set.aprs, away = this.set.far.on, x = this.far?.snap, typed = readAt(c.at)
+    // the grid that counts is the one at the station. A friend does not get to see that.
+    const grid = gridToLL((away ? x?.me?.grid : this.set.station.grid) ?? ''), mine = this.set.station.call, login = aprsLogin(mine, this.me)
+    const why = !login ? 'Set your call first, in Settings, Call and address' : typed || grid || c.call ? '' : away && !x ? 'Waiting for the station, to know where it is' : away && x?.owner === false ? 'The owner of the station did not share where it is. Type a place for the middle of the map.' : away ? 'The station has no grid yet. Set it there, or type a place for the middle of the map.' : 'Set your grid first, in Settings, Call and address'
+    this.aprs.set({ c, login, calls: [...new Set([mine, away ? x?.call ?? '' : ''].map(y => y.toUpperCase().split('/')[0]).filter(y => y.length > 2))], at: typed ?? grid, from: typed ? 'typed' : 'grid', why: why || undefined, version: this.version })
+  }
 
   // ---- paddle
   private box: PaddleBox | null = null
@@ -854,12 +872,14 @@ export class Hub {
       if (nt && !role) this.applyNet()
       if (aux) this.applyAux()
       if (rot || far) this.applyRotors()
+      if (far || d('aprs') || o.station.call !== s.station.call || o.station.grid !== s.station.grid) this.applyAprs()
       if (o.paddle.on !== s.paddle.on || o.paddle.path !== s.paddle.path) this.applyPaddle()
       else if (rig || far || d('paddle')) { this.boxAim(); this.boxSpeed() }
       if (!host && (d('rigs', 'rotors', 'so') || o.host.send !== s.host.send || o.station.call !== s.station.call)) this.host?.again()
       if (st && this.cur) { this.open(this.cur.id) }
     },
     ports: () => listPorts(),
+    aprs: () => this.aprs.list(),
     /** friends of the station, ours or the one we are connected to */
     pals: (q: PalAsk): Promise<PalList> => (this.set.far.on ? this.far?.call<PalList>('pals', [q]) ?? Promise.reject(new Error('Not connected to the station')) : Promise.resolve().then(() => this.pals(q))),
     farTake: () => this.far?.takeOver(),
@@ -1173,6 +1193,6 @@ export class Hub {
   soonRestart(version: string) { this.host?.all(`The station restarts in a minute for HamDesk ${version}. It comes back by itself.`) }
   /** The window is gone, so nobody can let go of the button. */
   left() { if (this.talking && !this.hold?.up) this.talkEnd(); if (this.far) for (const nr of [1, 2]) if (this.txNow[nr - 1]) this.stopTx(nr) }
-  close() { this.sdr.close(); this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
+  close() { this.aprs.close(); this.sdr.close(); this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
 }
 export type Api = Hub['api']

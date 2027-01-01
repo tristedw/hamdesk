@@ -7,6 +7,7 @@ import type { RotorLine, RotorState } from './rotor.ts'
 import type { WsMsg } from './wsjt.ts'
 import type { Meter, PanelState, SeekState } from './control.ts'
 import type { SdrLine, SdrState } from './sdr.ts'
+import type { AprsState, AprsStn } from './aprs.ts'
 import type { UpdateState } from './update.ts'
 import type { FarState, HostState, PaddleState } from './station.ts'
 
@@ -30,6 +31,8 @@ export interface Events {
   scope: { nr: number; lo: number; hi: number; data: number[]; src?: string }
   sdr: SdrLine
   sdrState: SdrState
+  aprs: { add: AprsStn[]; del: string[] }
+  aprsState: AprsState
   line: { id: string; name: string; text: string }
   node: NodeState
   peers: PeerInfo[]

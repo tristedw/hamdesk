@@ -19,6 +19,7 @@ import { paddleBox } from './fake/paddle.ts'
 import { Fake450 } from './fake/ft450.ts'
 import { relay } from './fake/relay.ts'
 import { rtlTcp } from './fake/sdrnet.ts'
+import { FakeAprs } from './fake/aprs.ts'
 import type { SdrLine, SdrState } from '../src/core/sdr.ts'
 import { isPad } from '../src/server/link.ts'
 
@@ -442,6 +443,7 @@ describe('friends', () => {
     const m = await come(a.code); await up(m)
     expect(s.last('host')).toMatchObject({ guest: 'VE7ABC', pal: a.id }); expect(m.h.far!.s).toMatchObject({ owner: false, send: false })
     const snap = JSON.stringify(m.h.far!.snap); expect(snap).not.toContain(PASS); expect(snap).not.toContain('VE7XYZ'); expect(m.h.far!.snap!.me).toBeUndefined(); expect(m.h.set.station.call).toBe(''); expect(m.h.set.far.pass).toBe(a.code.pass)
+    m.set(x => { x.station.call = 'VE7ABC'; x.station.grid = 'CN89'; x.aprs = { ...x.aprs, on: true, host: '127.0.0.1', port: 1 } }); expect(m.h.api.aprs().s).toMatchObject({ s: 'no', why: expect.stringContaining('did not share') })
     await wait(() => m.rig()?.s.connected); m.h.api.freq(1, 'A', 14200000); m.h.api.mode(1, 'USB'); await wait(() => s.rig().s.freqA === 14200000 && m.rig().s.mode === 'USB')
     await m.h.api.ptt(1, true, ''); await nap(200); expect(s.rig().s.ptt).toBe(false)
     await expect(m.h.api.pals({ do: 'list' })).rejects.toThrow('Only the owner'); for (const c of ['power', 'menuWrite', 'memWrite']) await expect(m.h.far!.call(c, [1])).rejects.toThrow('only lets you listen')
@@ -600,6 +602,12 @@ describe('connecting by itself', () => {
     const st = await station({ on: s => { s.station.grid = 'CN89'; s.station.name = 'Test' } }), a = await home(st.p, st.key)
     expect(a.h.set.station).toMatchObject({ call: 'VE7TXK', grid: 'CN89', name: 'Test' }); expect(a.h.set.setupDone).toBe(true); a.set(dropFar)
     const b = await start(s => { s.station.call = 'VE7ABC'; s.far.port = st.p; s.far.key = st.key; useFar(s) }); await wait(() => b.h.far?.up && b.h.set.rigs[0].name === 'Practice'); expect(b.h.set.station.call).toBe('VE7ABC')
+  })
+  it('the APRS map sits at the station, not at home', async () => {
+    const srv = new FakeAprs(); await srv.open(); open.push(() => srv.close())
+    const st = await station({ on: s => { s.station.grid = 'FN31pr' } }), a = await start(s => { s.station.call = 'K1ABC'; s.station.grid = 'CN89'; s.aprs = { ...s.aprs, on: true, host: '127.0.0.1', port: srv.port }; s.far.port = st.p; s.far.key = st.key; useFar(s) })
+    await wait(() => a.h.api.aprs().s.s === 'on'); expect(a.h.set.station.grid).toBe('CN89'); expect(srv.got).toHaveLength(1)
+    expect(srv.got[0]).toMatch(/^user K1ABC-\w\w? pass -1 .* filter r\/41\.7\/-72\.7\/110 b\/K1ABC\*\/VE7TXK\*$/); expect(st.h.api.aprs().s.s).toBe('off')
   })
   it('comes back alone after both ends restart', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), up = (d: string) => serve({ dir: d, ui: 'src/ui', data: 'data', version: '0.0.1' }), d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hd-')), p = ++port

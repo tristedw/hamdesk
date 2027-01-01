@@ -191,6 +191,7 @@ async function record(n: number) {
 export const actions = A
 export const PANELS: [string, string][] = [['entry', 'Entry'], ['entry2', 'Entry 2'], ['bandmap', 'Bandmap'], ['bandmap2', 'Bandmap 2'], ['log', 'Log'], ['control', 'Radio control'], ['check', 'Check'], ['needed', 'Needed now'], ['prop', 'Band conditions'], ['mults', 'Multipliers'], ['move', 'Move mults'], ['map', 'Map'], ['rate', 'Rate'], ['score', 'Score'], ['stats', 'Statistics'], ['dupes', 'Dupe sheet'], ['cluster', 'Cluster'], ['team', 'Team'], ['skeds', 'Skeds'], ['spectrum', 'Spectrum'], ['cwread', 'CW reader'], ['noise', 'Noise canceller'], ['keyboard', 'Keyboard'], ['digi', 'Digital'], ['wsjt', 'WSJT-X'], ['rotor', 'Rotor']]
 for (const [id, label] of PANELS) add('Panels', 'p:' + id, `Show ${label}`, id === 'log' ? 'Ctrl+L' : '', () => panels.open(id))
+add('Panels', 'aprs', 'Show the APRS map', '', () => { setCfg(s => { s.view['map.v'] = 'aprs' }); panels.open('map') }, { words: 'position telemetry weather stations nearby' })
 for (const [n, l] of SCREENS) add('Screens', 'l:' + n, `Go to the ${l} screen`, '', () => panels.go(n), { words: 'layout ' + n })
 for (let k = 0; k < 9; k++) add('Screens', 'scr' + k, `Screen ${k + 1} in the side bar`, `Alt+${k + 1}`, () => { const n = get().set.look.screens[k]; if (n) panels.go(n) })
 add('Screens', 'resetscreen', 'Put this screen back how it came', '', () => panels.go((get().set.view.screen as string) ?? 'Contester', true), { words: 'layout reset' })

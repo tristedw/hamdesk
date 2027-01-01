@@ -37,6 +37,8 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
       if (p === '/d/cty') { const f = path.join(o.dir, 'cty.dat'); return fs.existsSync(f) ? file(f) : file(path.join(o.data, 'bigcty.json')) }
       if (p === '/d/ctyadd') { s.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(hub.store.get('ctyAdd') ?? {})); return }
       if (p === '/d/scp') { s.writeHead(200, { 'Content-Type': 'text/plain' }).end(hub.scp.join('\n')); return }
+      const tl = p.match(/^\/d\/tile\/(\d+)\/(\d+)\/(\d+)$/)
+      if (tl) { void hub.tiles.get(+tl[1], +tl[2], +tl[3]).then(b => { if (b) s.writeHead(200, { 'Content-Type': b[0] === 0xff ? 'image/jpeg' : b[0] === 0x52 ? 'image/webp' : 'image/png', 'Cache-Control': 'max-age=3600', 'X-Content-Type-Options': 'nosniff' }).end(b); else s.writeHead(404, { 'Cache-Control': 'no-store' }).end() }, () => s.writeHead(500).end()); return }
       const nf = p.match(/^\/d\/noise\/(app|own)\/(\w[\w.-]*)$/)
       if (nf) return file(path.join(nf[1] === 'own' ? o.dir : o.data, 'noise', nf[2]))
       if (p.startsWith('/wav/')) return file(hub.safe('wav', p.slice(5)))

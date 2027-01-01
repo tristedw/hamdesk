@@ -1,0 +1,28 @@
+.ap-map { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--well); cursor: grab; touch-action: none; } .ap-map:active { cursor: grabbing; } .ap-map:focus-visible { outline-offset: -2px; }
+.ap-map > svg { position: absolute; inset: 0; } .ap-map text { font-family: Poppins, sans-serif; }
+.ap .void p { margin: 0; }
+.ap .void p + p { margin-top: 8px; }
+.ap-tiles { position: absolute; inset: 0; overflow: hidden; filter: saturate(.55) contrast(.94); } .ap-tiles img { position: absolute; width: 256px; height: 256px; max-width: none; opacity: 0; pointer-events: none; }
+:root[data-theme='dark'] .ap-tiles { filter: invert(1) hue-rotate(180deg) saturate(.45) brightness(.9) contrast(.85); }
+:root[data-theme='night'] .ap-tiles { filter: invert(1) grayscale(1) brightness(.55) sepia(1) hue-rotate(-50deg) saturate(5); }
+:root[data-contrast='high'] .ap-tiles { opacity: .55; }
+.ap-rings circle { fill: none; stroke: var(--text); stroke-opacity: .28; } .ap-rings .edge { stroke-dasharray: 5 6; stroke-opacity: .5; } .ap-rings text { font-size: 11px; text-anchor: middle; }
+.ap-rings text, .ap-pin text { fill: var(--text); stroke: var(--panel); stroke-width: 3.5px; stroke-linejoin: round; paint-order: stroke; }
+.ap-beam path { fill: var(--needle); fill-opacity: .13; } .ap-beam line { stroke: var(--needle); stroke-width: 2.5; }
+.ap-pin { --c: var(--qso); cursor: pointer; color: var(--panel); } .ap-pin.move { --c: var(--mult); } .ap-pin.wx { --c: var(--dbl); } .ap-pin.net { --c: var(--dim); }
+.ap-pin > circle, .ap-pin > rect { fill: var(--c); stroke: var(--panel); stroke-width: 1.5; } .ap-nose { fill: var(--c); stroke: var(--panel); stroke-width: 1; } .ap-pin text { font-size: 12px; font-weight: 500; } .ap-pin.old { opacity: .6; } .ap-pin.on { opacity: 1; } .ap-pin.on > circle, .ap-pin.on > rect { stroke: var(--focus); stroke-width: 3; }
+.ap-trail { fill: none; stroke: var(--mult); stroke-width: 2; stroke-opacity: .5; stroke-linejoin: round; pointer-events: none; } .ap-trail.on { stroke-opacity: 1; stroke-width: 3; }
+/* the station is a piece of the dial */
+.ap-me { cursor: pointer; } .ap-me circle { fill: var(--plate); stroke: var(--ink); stroke-width: 1.5; } .ap-me path { stroke: var(--needle); stroke-width: 3; } .ap-me.on circle { stroke: var(--focus); stroke-width: 3; }
+.ap-zoom { position: absolute; left: 10px; top: 10px; display: flex; flex-direction: column; gap: 5px; }
+.ap-credit { position: absolute; left: 0; bottom: 0; background: var(--panel); color: var(--dim); font-size: 11px; padding: 1px 8px; border-radius: 0 4px 0 0; cursor: default; } .ap-credit a { color: inherit; }
+.ap-side { position: absolute; top: 10px; right: 10px; width: 268px; max-height: calc(100% - 20px); overflow: auto; background: var(--panel); border-radius: 6px; box-shadow: 0 2px 12px rgb(0 0 0 / .3); padding: 11px 13px 13px; display: flex; flex-direction: column; gap: 9px; cursor: default; touch-action: auto; }
+.ap-side header { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .ap-side h2 { font-size: 17px; overflow-wrap: anywhere; } .ap-side header .b { margin: -3px -6px -3px 0; } .ap-side header + p.dim { margin-top: -8px; }
+.ap-side h3 { font-size: 13px; margin-bottom: 3px; } .ap-side h3 small { font-weight: 400; color: var(--dim); font-size: 11.5px; margin-left: 4px; }
+.ap-side dl { margin: 0; } .ap-side dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; } .ap-side dt { color: var(--dim); white-space: nowrap; } .ap-side dd { margin: 0; text-align: right; }
+.ap-side footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .ap-says { overflow-wrap: anywhere; cursor: text; }
+.ap-tlm > div { display: grid; grid-template-columns: minmax(0, 1fr) 60px auto; gap: 9px; align-items: center; padding: 1px 0; } .ap-tlm span { color: var(--dim); } .ap-tlm b { font-weight: 500; min-width: 56px; text-align: right; } .ap-line { width: 60px; height: 16px; } .ap-line polyline { fill: none; stroke: var(--lamp); stroke-width: 1.5; }
+.ap-bits { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; } .ap-bits .lamp { cursor: default; }
+.ap-plate { display: flex; align-items: baseline; gap: 8px; background: linear-gradient(var(--plate), var(--plate-lo)); color: var(--ink); border-radius: 5px; padding: 6px 10px; box-shadow: inset 0 1px 3px rgb(70 50 10 / .5); } .ap-plate b { font-size: 21px; font-weight: 500; line-height: 1.2; } .ap-plate em { font-style: normal; margin-left: auto; text-align: right; } .ap-plate.tx em { color: #a51d10; font-weight: 600; }
+.ap-side.ap-list { padding: 0; gap: 0; } .ap-list button { font-weight: 500; }
+.ap-map.narrow .ap-side { top: auto; bottom: 20px; left: 8px; right: 8px; width: auto; max-height: 52%; }

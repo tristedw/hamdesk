@@ -16,6 +16,7 @@ import { FarSet } from './farset.tsx'
 import { PaddleSet } from './paddleset.tsx'
 import { LookupSet } from './lookupset.tsx'
 import { SdrSet } from './sdr.tsx'
+import { AprsSet } from './aprsset.tsx'
 import { NoiseSet } from './noiseset.tsx'
 import { UpdateFoot, Updates } from './update.tsx'
 import { Part, PartCtx } from './part.tsx'
@@ -213,7 +214,7 @@ type Page = (p: { s: Settings; set: Set2 }) => React.ReactNode
 /** Pages in groups, by what you would be doing when you need them. */
 const PAGES: [string, [string, string, Page][]][] = [
   ['Station', [['station', 'Call and address', Station], ['radio', 'Radio', Radio], ['cw', 'CW', Cw], ['paddle', 'Remote CW keyer', PaddleSet], ['audio', 'Sound', Audio], ['rotors', 'Rotors and antennas', Rotors]]],
-  ['Operating', [['enter', 'Enter key and logging', Enter2], ['digi', 'Digital', Digi], ['spots', 'Spots', Spots], ['lookup', 'Call lookup', LookupSet], ['keys', 'Shortcuts', KeysPage]]],
+  ['Operating', [['enter', 'Enter key and logging', Enter2], ['digi', 'Digital', Digi], ['spots', 'Spots', Spots], ['lookup', 'Call lookup', LookupSet], ['aprs', 'APRS map', AprsSet], ['keys', 'Shortcuts', KeysPage]]],
   ['This app', [['look', 'Looks and screens', LookPage], ['access', 'Accessibility', Ease], ['files', 'Files and data', Files], ['updates', 'Updates', Updates]]],
   ['Other computers', [['remote', 'Remote station', FarSet], ['team', 'Team network', Team], ['share', 'Scores and programs', Share]]],
 ]
@@ -231,7 +232,7 @@ function read(id: string, s: Settings): { parts: string[]; hits: Hit[] } {
     return { parts: parts.map(p => p.dataset.part!), hits }
   } catch { return { parts: [], hits: [{ page: id, part: '', label: title, in: '' }] } }
 }
-const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', paddle: 'paddle remote cw keyer practice mute quiet radio while sending delay iambic pro micro arduino sidetone usb', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', remote: 'relay server away client operate from home', spots: 'cluster dx rbn', lookup: 'qrz hamqth hamdb callbook name' }
+const ALSO: Record<string, string> = { station: 'my call grid zones', radio: 'cat com port serial yaesu icom kenwood', cw: 'keyer winkeyer', paddle: 'paddle remote cw keyer practice mute quiet radio while sending delay iambic pro micro arduino sidetone usb', audio: 'sound card microphone', look: 'theme font zoom layout dark light', access: 'vision blind contrast speak large', files: 'cty scp backup', share: 'udp online', team: 'multi op', remote: 'relay server away client operate from home', spots: 'cluster dx rbn', lookup: 'qrz hamqth hamdb callbook name', aprs: 'map position telemetry weather tracker beacon igate street' }
 export function findSettings(q: string, s: Settings): Hit[] {
   const w = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (!w.length) return []

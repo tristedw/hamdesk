@@ -16,6 +16,8 @@ I wanted one program for the whole station that's quick to learn, so I built it.
 - Rotor panel with map and presets, for my
   [G-450ADC controller](https://github.com/tristedw/rotor-controller) and the
   common commercial boxes
+- Live APRS map around the station, also when it's far away: positions, tracks, weather
+  and telemetry. It only listens
 - CW by WinKeyer, radio or serial line, RTTY and PSK, voice messages, WSJT-X link
 - Noise canceller for voice and CW, live or on a recording
 - Name, town and country of a call as you type it, with a link to its QRZ page
@@ -91,6 +93,7 @@ one, and can send you callers.
 - [CW](#cw)
 - [Push to talk](#push-to-talk)
 - [Rotor](#rotor)
+- [APRS map](#aprs-map)
 - [Noise cancelling](#noise-cancelling)
 - [RTTY, PSK and WSJT-X](#rtty-psk-and-wsjt-x)
 - [Start a log](#start-a-log)
@@ -224,6 +227,24 @@ works through `rotctld`.
 
 Watch the antenna on the first few turns. **Practice rotor, no hardware** is there to try
 the screen.
+
+### APRS map
+
+1. Open the Map panel, **APRS**, and press **Turn on the APRS map**. Your call has to be set.
+2. Click a station for its speed, weather or telemetry. **Follow** keeps it on the map
+   wherever it goes.
+3. Click the round mark in the middle for your own station: frequency, antenna heading and, on
+   a remote one, the link.
+
+The middle is the grid square of the station. For something closer, or if your station has its
+own tracker or weather station, open Settings, APRS map, Station beacon. Put the tracker's call
+in **Its APRS call** and its position and telemetry count as the station's. Or type the
+**Place of the station**, that stays on your computer.
+
+HamDesk only listens, it never sends your position. The APRS server does list your call and your
+area, rounded to about 10 km, on a page that anyone can read. The street map comes from
+OpenStreetMap, which sees the part you look at. Turn off **Street map behind the stations** to
+stop that.
 
 ### Noise cancelling
 

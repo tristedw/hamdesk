@@ -1,4 +1,5 @@
 import { sdrCfg, type SdrCfg } from './sdr.ts'
+import { aprsCfg, type AprsCfg } from './aprs.ts'
 import type { ModeGroup, Station } from './types.ts'
 import type { MsgSet } from './messages.ts'
 import type { SpotFilter } from './spots.ts'
@@ -120,6 +121,8 @@ export interface Settings {
   rotors: RotorCfg[]
   /** a software radio for the waterfall */
   sdr: SdrCfg
+  /** stations around ours, from the APRS network */
+  aprs: AprsCfg
   /** lets other programs turn our rotors over udp, and tells them the heading */
   rotorShare: { on: boolean; port: number; send: string }
   aim: { presets: { name: string; deg: number }[]; beam: number }
@@ -178,7 +181,7 @@ export function defaults(msgs: Record<ModeGroup, MsgSet>): Settings {
     udp: { on: false, radio: '127.0.0.1:12060', contact: '127.0.0.1:12060', score: '', spots: '', lookup: '', app: '127.0.0.1:12060' }, udpIn: true, lookup: { on: true }, bridge: { on: false, port: 12060, send: '', all: false },
     score: { on: false, urls: 'https://contestonlinescore.com/post/', user: '', pass: '', minutes: 2 },
     net: { on: false, name: '', key: '', port: 12070, peers: '', block: 'none', role: 'run', shareSpots: true },
-    sdr: sdrCfg(), rotors: [], rotorShare: { on: false, port: 12040, send: '127.0.0.1:13010' }, aim: { presets: [], beam: 60 }, antennas: [], autoAntenna: false,
+    sdr: sdrCfg(), aprs: aprsCfg(), rotors: [], rotorShare: { on: false, port: 12040, send: '127.0.0.1:13010' }, aim: { presets: [], beam: 60 }, antennas: [], autoAntenna: false,
     tune: { ssbStep: 100, cwStep: 20, pgStep: 1000, ssbTol: 500, cwTol: 300, wipeOnQsy: true, autoRun: true, resetRx: true, modeFrom: 'radio', always: 'CW', topAfterLog: false, spotMode: false, snap: true, modeGo: true }, plan: {}, auto: { on: false, cw: 'normal', ph: 'normal', dg: 'wide' },
     log: { warnZone: true, showQ: true, keepSerial: true, clearExchOnCall: true, historyOn: true, confirmDelete: true, mouseTune: true, markUnknown: true, skipNonMults: false },
     keys: {}, macros: [], view: {}, expected: {}, look: lookNow(), access: { speak: false, check: true, logged: true, freq: true, notes: true, voice: '', rate: 1.2, vol: 1, phonetic: false, flash: false }, layouts: {}, ctyDate: '', scpDate: '', backupDir: '', update: { auto: true, restart: true },
