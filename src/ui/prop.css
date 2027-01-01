@@ -1,0 +1,11 @@
+.pr-row { display: grid; grid-template-columns: 42px 68px minmax(0, 1fr); gap: 0 8px; align-items: center; width: 100%; min-height: calc(var(--rowh) + 1px); padding: 0 9px; border: 0; background: none; text-align: left; } button.pr-row { cursor: pointer; } button.pr-row:hover, .pr-row.on { background: var(--sel); } .pr-row > b { font-weight: 600; }
+.pr-row .pr-where { display: none; color: var(--dim); }
+@container panel (min-width: 560px) { .pr-row { grid-template-columns: 42px 68px minmax(0, 3fr) minmax(0, 2fr); } .pr-row .pr-where { display: block; } }
+.pr-head { min-height: 20px; color: var(--dim); font-size: 11.5px; position: sticky; top: 0; background: var(--panel); z-index: 1; } .pr-hours { display: grid; grid-template-columns: repeat(4, 1fr); white-space: nowrap; }
+.pr-go { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--dim); } .pr-go i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+.pr-go.g2 { color: var(--dbl); font-weight: 600; } .pr-go.g2 i { background: currentColor; } .pr-go.g1 { color: var(--lamp); font-weight: 500; } .pr-go.g1 i { background: linear-gradient(0deg, currentColor 50%, transparent 50%); }
+/* tall is go, half is maybe, a line is no go, so it reads without the colors */
+.pr-day { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); align-items: end; height: 17px; } .pr-day i { height: 2px; background: var(--key-edge); } .pr-day .g1 { height: 8px; background: var(--lamp); } .pr-day .g2 { height: 100%; background: var(--dbl); } .pr-day i:first-child { margin-right: 2px; }
+.pr-row.pr-one { grid-template-columns: minmax(0, 132px) 64px minmax(0, 1fr); }
+.pr-news { padding: 5px 9px; background: var(--well); color: var(--lamp); font-weight: 500; }
+.pr-sun { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 6px 9px; border-top: 1px solid var(--line); } .pr-sun b { font-weight: 600; } .pr-to { min-width: 0; } .pr-to select { min-width: 0; max-width: 210px; }

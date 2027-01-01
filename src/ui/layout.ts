@@ -91,7 +91,7 @@ export const panels = {
     const p = api.getPanel(id)
     if (p) { p.api.setActive(); return }
     const side = ['check', 'needed', 'rate', 'score', 'mults'].find(x => api!.getPanel(x)), low = api.getPanel('log')
-    const small = ['check', 'needed', 'rate', 'score', 'cwread', 'skeds', 'move', 'keyboard'].includes(id)
+    const small = ['check', 'needed', 'rate', 'score', 'prop', 'cwread', 'skeds', 'move', 'keyboard'].includes(id)
     if (id === 'entry2' && api.getPanel('entry')) this.add(id, { ref: 'entry', dir: 'right' })
     else if (small && side) this.add(id, { ref: side, dir: 'within' })
     else if (low) this.add(id, { ref: 'log', dir: 'within' })
@@ -117,15 +117,15 @@ export const panels = {
     // tiny window, or very large text: one column, the bandmap is a tab
     else if (W / z < 800 && ['Digital', 'Radio', 'Contester'].includes(name)) {
       if (name === 'Radio') { a('control'); tabs('control', 'entry', 'bandmap', 'log') }
-      else { a('entry'); a(name === 'Digital' ? 'digi' : 'log', 'entry', 'below'); tabs(name === 'Digital' ? 'digi' : 'log', ...(name === 'Digital' ? ['wsjt', 'log'] : []), 'bandmap', 'check', 'rate', 'needed', 'score', 'mults') }
+      else { a('entry'); a(name === 'Digital' ? 'digi' : 'log', 'entry', 'below'); tabs(name === 'Digital' ? 'digi' : 'log', ...(name === 'Digital' ? ['wsjt', 'log'] : []), 'bandmap', 'check', 'rate', 'prop', 'needed', 'score', 'mults') }
     }
     else if (name === 'Digital' && W / z < 1180) { a('bandmap'); a('entry', 'bandmap', 'right'); wide('bandmap', bm); a('digi', 'entry', 'below'); tabs('digi', 'wsjt', 'log', 'check', 'needed', 'score', 'rate', 'mults') }
     else if (name === 'Digital') { a('bandmap'); a('entry', 'bandmap', 'right'); a('wsjt', 'entry', 'right'); wide('bandmap', bm); wide('wsjt', 400); a('check', 'wsjt', 'below'); tabs('check', 'needed', 'score', 'rate'); a('digi', 'entry', 'below'); tabs('digi', 'log', 'mults') }
     else if (name === 'Radio') { a('bandmap'); a('control', 'bandmap', 'right'); wide('bandmap', bm); if (short) tabs('control', 'entry'); else a('entry', 'control', 'below'); if (roomy) a('log', 'entry', 'below') }
     else if (name === 'Listen') { a('cwread'); a('spectrum', 'cwread', 'right'); wide('cwread', W * 0.42); if (PANELS.some(p => p[0] === 'noise')) a('noise', 'cwread', 'above'); if (short) tabs('spectrum', 'entry'); else a('entry', 'spectrum', 'below') }
     else if (name === 'Rotor') { a('rotor'); tabs('rotor', 'entry', 'log') }
-    else if (W / z < 1180) { a('bandmap'); a('entry', 'bandmap', 'right'); wide('bandmap', bm); a('log', 'entry', 'below'); tabs('log', 'check', 'rate', 'needed', 'score', 'mults', 'cluster', 'stats', 'map') }
-    else { a('bandmap'); a('entry', 'bandmap', 'right'); a('check', 'entry', 'right'); wide('bandmap', bm); wide('check', side); a('rate', 'check', 'below'); tabs('rate', 'score'); tabs('check', 'needed'); a('log', 'entry', 'below'); tabs('log', 'mults', 'cluster', 'stats', 'map') }
+    else if (W / z < 1180) { a('bandmap'); a('entry', 'bandmap', 'right'); wide('bandmap', bm); a('log', 'entry', 'below'); tabs('log', 'check', 'rate', 'prop', 'needed', 'score', 'mults', 'cluster', 'stats', 'map') }
+    else { a('bandmap'); a('entry', 'bandmap', 'right'); a('check', 'entry', 'right'); wide('bandmap', bm); wide('check', side); a('rate', 'check', 'below'); tabs('rate', 'score', 'prop'); tabs('check', 'needed'); a('log', 'entry', 'below'); tabs('log', 'mults', 'cluster', 'stats', 'map') }
     const flat = name === 'Radio' || name === 'Listen'
     if (!short || !flat) api.getPanel('entry')?.api.setSize({ height: name === 'Two radios' ? 330 : flat ? 206 : 282 })
     if (name === 'Radio' && roomy) api.getPanel('control')?.api.setSize({ height: 420 })

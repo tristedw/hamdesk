@@ -42,6 +42,8 @@ import { PaddleBox, oldPageOff, type BoxOpts } from './paddlebox.ts'
 import { RX, fitFar, makeCode, type Pal, type PalAsk, type TurnAsk, type PalList, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
 import { Callbook, type Seal } from './callbook.ts'
+import { SunWatch } from './sun.ts'
+import type { Sun } from '../core/prop.ts'
 import type { StartTimes } from '../core/start.ts'
 import type { Site } from '../core/callbook.ts'
 import { FlexRig, TciRig, makeRig, type Rig } from './rigs.ts'
@@ -106,6 +108,7 @@ export class Hub {
   /** every spot heard, oldest first */
   private heard: { call: string; freq: number; mode: string; ts: number; by: string; comment: string }[] = []
   private wwv: Wwv | null = null
+  private sun!: SunWatch
   private txNow = [false, false]
   private lastRadio: string[] = ['', '']
   readonly me: string
@@ -123,6 +126,7 @@ export class Hub {
     for (const d of ['', 'wav', 'wav/letters', 'rec', 'backups', 'files']) fs.mkdirSync(path.join(dir, d), { recursive: true })
     this.store = new Store(path.join(dir, 'hamdesk.db'))
     this.book = new Callbook(dir, version, this.store.book, seal)
+    this.sun = new SunWatch(this.store.get<Sun>('sun') ?? null, s => this.store.set('sun', s))
     this.set = merge(defaults(DEFAULTS), this.store.get('settings'))
     let me = this.store.get<string>('me')
     if (!me) this.store.set('me', (me = randomUUID()))
@@ -1012,6 +1016,8 @@ export class Hub {
     /** Name and town for a typed call. */
     lookCall: (call: string) => this.book.look(call),
     callbooks: () => this.book.states(),
+    /** solar numbers for the band conditions, null when there are none yet */
+    sun: () => this.sun.get(this.wwv),
     callbookLogin: (k: Site, user: string, pass: string) => { if (k !== 'qrz' && k !== 'hamqth') throw new Error('No such callbook'); return this.book.login(k, user, pass) },
     stopRotor: () => { for (const r of this.rotors.values()) r.stop() },
 

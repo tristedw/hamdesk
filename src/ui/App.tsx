@@ -19,6 +19,7 @@ import Log from './panels/Log.tsx'
 import Bandmap from './panels/Bandmap.tsx'
 import Control from './panels/Control.tsx'
 import Noise from './panels/Noise.tsx'
+import { Prop } from './panels/Prop.tsx'
 import * as P from './panels/info.tsx'
 import { CwRead } from './panels/CwRead.tsx'
 import * as Q from './panels/more.tsx'
@@ -34,7 +35,7 @@ const RotorPanel = lazy(() => import('./panels/Rotor.tsx').then(m => ({ default:
 
 const views: Record<string, () => ReactNode> = {
   entry: () => <Entry i={0} />, entry2: () => <Entry i={1} />, bandmap: () => <Bandmap i={0} />, bandmap2: () => <Bandmap i={1} />, log: () => <Log />, control: () => <Control />, check: () => <P.Check />, needed: () => <P.Needed />, mults: () => <P.Mults />, move: () => <P.Move />, map: () => <Suspense fallback={null}><MapPanel /></Suspense>, rate: () => <P.Rate />, score: () => <P.Score />, stats: () => <P.Stats />, dupes: () => <P.Dupes />,
-  cluster: () => <Q.Cluster />, team: () => <Q.Team />, skeds: () => <Q.Skeds />, spectrum: () => <Q.Spectrum />, cwread: () => <CwRead />, noise: () => <Noise />, keyboard: () => <Q.Keys />, digi: () => <Q.Digi />, wsjt: () => <Q.Wsjt />, rotor: () => <Suspense fallback={null}><RotorPanel /></Suspense>,
+  prop: () => <Prop />, cluster: () => <Q.Cluster />, team: () => <Q.Team />, skeds: () => <Q.Skeds />, spectrum: () => <Q.Spectrum />, cwread: () => <CwRead />, noise: () => <Noise />, keyboard: () => <Q.Keys />, digi: () => <Q.Digi />, wsjt: () => <Q.Wsjt />, rotor: () => <Suspense fallback={null}><RotorPanel /></Suspense>,
 }
 class Guard extends Component<{ children: ReactNode; name: string }, { e: Error | null }> {
   state = { e: null as Error | null }

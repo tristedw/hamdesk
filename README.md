@@ -265,6 +265,19 @@ Typed calls go to those sites. Turn off **Show name, town and country when I typ
 Logins stay on your computer. Windows locks them with your account, on Mac and Linux they sit in
 a plain file that only your user can read.
 
+### Band conditions
+
+The **Band conditions** panel says go, maybe or no go for each band, with the next 24 hours next
+to it. Tall green is go, half height is maybe. Pick where you want to get to, or click a band to
+see every part of the world. It sits next to Rate and Score on the Contest screen, and under
+**Panels** in the side bar.
+
+It works that out on your computer from your grid, your power and the solar flux, K and X-ray
+numbers from [NOAA](https://www.swpc.noaa.gov). NOAA is only asked while the panel is open and is
+not told who or where you are. Voice and CW spots from people in your CQ zone count for more than
+the numbers, so connect a cluster. It is a forecast for a dipole, not a promise. 6 m openings
+mostly show up through spots.
+
 ## Use your radio from somewhere else
 
 You need HamDesk on both computers, the one at the radio and the one you sit at. Get the
