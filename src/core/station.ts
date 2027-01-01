@@ -17,6 +17,10 @@ export interface Snap {
   me?: Settings['station']
   /** the other end is the owner's own computer, not a friend */
   owner?: boolean
+  /** the owner's own phone: it may take the radio, but never sees codes */
+  boss?: boolean
+  /** where the station is, for the map on the owner's phone */
+  grid?: string
   /** everyone with a code, for the owner only */
   pals?: { id: string; name: string }[]
   /** a shorter way here, for next time */
@@ -36,13 +40,16 @@ export interface Crowd {
 }
 export type TurnAsk = { do: 'ask' | 'cancel' | 'take' | 'free' | 'stay' } | { do: 'give' | 'no'; id: number }
 export interface FarState { crowd?: Crowd; s: 'off' | 'wait' | 'on' | 'no'; why?: string; ms?: number; call?: string; send?: boolean; by?: 'direct' | 'relay'; owner?: boolean; /** friend who is on right now, so we did not push in */ busy?: string }
-export interface HostState { on: boolean; up: boolean; /** who operates from away */ guest: string; /** who only listens in */ also?: string[]; since: number; why?: string; /** id of the friend who is on */ pal?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string; /** it is from before friends */ old?: boolean; /** it is from before listening in */ solo?: boolean } }
+export interface HostState { on: boolean; up: boolean; /** who operates from away */ guest: string; /** who only listens in */ also?: string[]; since: number; why?: string; /** id of the friend who is on */ pal?: string; relay?: { s: 'wait' | 'on' | 'no'; why?: string; /** it is from before friends */ old?: boolean; /** it is from before listening in */ solo?: boolean; /** it has the phone page */ page?: boolean } }
 /** A friend with a code of their own. */
-export interface Pal { id: string; name: string; key: string; may: 'off' | 'listen' | 'send' }
-export interface PalList { list: { id: string; name: string; may: Pal['may']; on: boolean; /** listening in */ here?: boolean; /** last time here */ seen?: number }[]; relay: boolean; old: boolean; solo?: boolean; /** minutes without doing anything until the radio is free again, 0 is never */ idle?: number; send: boolean; code?: string }
-export type PalAsk = { do: 'list' } | { do: 'add'; name: string } | { do: 'may'; id: string; may: Pal['may'] } | { do: 'code' | 'drop'; id: string } | { do: 'idle'; min: number }
+export interface Pal { id: string; name: string; key: string; may: 'off' | 'listen' | 'send'; /** a phone of the owner, not a friend */ phone?: boolean }
+export interface PalList { list: { id: string; name: string; may: Pal['may']; phone?: boolean; on: boolean; /** listening in */ here?: boolean; /** last time here */ seen?: number }[]; relay: boolean; old: boolean; solo?: boolean; /** the relay has the phone page */ page?: boolean; /** minutes without doing anything until the radio is free again, 0 is never */ idle?: number; send: boolean; code?: string; /** opens the phone page with its code in it */ link?: string }
+export type PalAsk = { do: 'list' } | { do: 'add'; name: string } | { do: 'phone'; name: string } | { do: 'may'; id: string; may: Pal['may'] } | { do: 'code' | 'drop'; id: string } | { do: 'idle'; min: number }
 
 export const makeCode = (port: number, key: string, relay = '', pass = '') => `hamdesk-${port}-${key}${relay && pass ? `@${relay}/${pass}` : ''}`
+/** The phone page on a relay. What comes after the # stays on the phone, no server gets to see it. */
+export const makeLink = (relay: string, key: string, pass: string) => `${/^(127\.|localhost\b)/.test(relay) ? 'http' : 'https'}://${relay}/phone#${key}.${pass}`
+export function readLink(hash: string): { key: string; pass: string } | null { const m = hash.match(/^#?([\w-]{16,64})\.([\w-]{20,80})$/); return m && { key: m[1], pass: m[2] } }
 /** The line a relay prints when it is set up: address/pass. */
 export function readRelay(t: string): { at: string; pass: string } | null { const m = t.trim().match(/^(?:\w+:\/\/)?([a-zA-Z\d.-]+(?::\d+)?)\/([\w-]{20,80})$/); return m && { at: m[1].toLowerCase(), pass: m[2] } }
 export function readCode(t: string): { port: number; key: string; relay: string; pass: string } | null {

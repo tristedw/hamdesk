@@ -43,7 +43,7 @@ import { isOwn, RelayPost, ticket } from './relay.ts'
 import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
 import { Paddle, canPaddle } from './paddle.ts'
 import { PaddleBox, oldPageOff, type BoxOpts } from './paddlebox.ts'
-import { RX, fitFar, makeCode, type Pal, type PalAsk, type TurnAsk, type PalList, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
+import { RX, fitFar, makeCode, makeLink, type Pal, type PalAsk, type TurnAsk, type PalList, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
 import { Callbook, type Seal } from './callbook.ts'
 import { SunWatch } from './sun.ts'
@@ -480,28 +480,29 @@ export class Hub {
   /** Everything about friends goes through here, from this window or from the owner's other computer. */
   private pals(q: PalAsk): PalList {
     const h = this.set.host, save = (pals: Pal[]) => this.api.setSettings({ ...structuredClone(this.set), host: { ...this.set.host, pals } }), one = (id: string) => { const p = h.pals.find(x => x.id === id); if (!p) throw new Error('That friend is not on the list any more'); return p }
-    let code: string | undefined
-    if (q.do === 'add') {
+    let code: string | undefined, link: string | undefined
+    if (q.do === 'add' || q.do === 'phone') {
       const name = String(q.name).trim().slice(0, 40)
-      if (!name) throw new Error('Give them a name or call first')
+      if (!name) throw new Error(q.do === 'phone' ? 'Give the phone a name first' : 'Give them a name or call first')
       if (h.pals.length >= 40) throw new Error('The list is full, 40 is the most')
-      save([...h.pals, { id: randomBytes(9).toString('base64url'), name, key: randomBytes(18).toString('base64url'), may: 'listen' }])
+      save([...h.pals, { id: randomBytes(9).toString('base64url'), name, key: randomBytes(18).toString('base64url'), ...(q.do === 'phone' ? { may: 'send', phone: true } : { may: 'listen' }) }])
     } else if (q.do === 'may') { one(q.id); if (!['off', 'listen', 'send'].includes(q.may)) throw new Error('No such choice'); save(h.pals.map(p => (p.id === q.id ? { ...p, may: q.may } : p))) }
     else if (q.do === 'drop') { one(q.id); save(h.pals.filter(p => p.id !== q.id)) }
     else if (q.do === 'idle') { const m = Math.round(Number(q.min)); if (!(m >= 0 && m <= 240)) throw new Error('No such choice'); this.api.setSettings({ ...structuredClone(this.set), host: { ...h, idle: m } }) }
     else if (q.do === 'code') {
       const p = one(q.id)
       if (!h.relay || !h.pass) throw new Error('Set up the relay first, friends can only get here through it')
-      code = makeCode(h.port, p.key, h.relay, ticket(h.pass, p.id))
+      const t = ticket(h.pass, p.id)
+      code = makeCode(h.port, p.key, h.relay, t); link = makeLink(h.relay, p.key, t)
     }
-    return { list: this.set.host.pals.map(p => ({ id: p.id, name: p.name, may: p.may, on: this.hostState.pal === p.id, here: this.host?.has(p.id), seen: this.seenPals[p.id] })), relay: !!(h.relay && h.pass), old: !!this.hostState.relay?.old, solo: !!this.hostState.relay?.solo, idle: h.idle, send: h.send, code }
+    return { list: this.set.host.pals.map(p => ({ id: p.id, name: p.name, may: p.may, phone: !!p.phone, on: this.hostState.pal === p.id, here: this.host?.has(p.id), seen: this.seenPals[p.id] })), relay: !!(h.relay && h.pass), old: !!this.hostState.relay?.old, solo: !!this.hostState.relay?.solo, page: !!this.hostState.relay?.page, idle: h.idle, send: h.send, code, link }
   }
   private snap(pal?: Pal): Snap {
     const n = this.set.so === 'SO2R' ? 2 : 1, s = this.set
     return {
       call: s.station.call, send: s.host.send && (!pal || pal.may === 'send'),
       // the relay's own pass and the owner's details stay with the owner
-      ...(pal ? { owner: false } : { owner: true, me: s.station, pals: s.host.pals.map(p => ({ id: p.id, name: p.name })), relay: this.hostState.relay?.s === 'on' ? { at: s.host.relay, pass: s.host.pass } : undefined }),
+      ...(pal ? { owner: false, ...(pal.phone ? { boss: true, grid: s.station.grid } : {}) } : { owner: true, me: s.station, pals: s.host.pals.map(p => ({ id: p.id, name: p.name })), relay: this.hostState.relay?.s === 'on' ? { at: s.host.relay, pass: s.host.pass } : undefined }),
       so: s.so, rigs: s.rigs.slice(0, n).map(c => ({ name: c.name, model: c.model, on: c.kind !== 'none' })), radios: this.radios().slice(0, n), panels: Array.from({ length: n }, (_, i) => this.panel(i + 1)), rotors: [...this.rotors.values()].map(r => ({ c: r.c, s: r.s, lines: r.lines })) }
   }
   applyHost() {

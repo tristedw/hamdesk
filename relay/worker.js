@@ -4,6 +4,9 @@ import { DurableObject } from 'cloudflare:workers'
 
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
 const no = (status, text, headers) => new Response(text, { status, headers })
+const page = webSocket => new Response(null, { status: 101, webSocket, headers: { 'sec-websocket-protocol': 'hamdesk' } })
+/** A page never sees why it was turned away, so it is let in and told. */
+const why = status => { const [there, here] = Object.values(new WebSocketPair()); here.accept(); here.close(4000 + status, 'No'); return page(there) }
 /** A friend's pass is an id and a seal the station made from the owner's hash. Says who it is, null when it is not real. */
 async function friend(pass, owner) {
   if (pass.length !== 55) return null
@@ -17,22 +20,26 @@ const off = new Map()
 
 export default {
   async fetch(q, env) {
-    // browsers always send an origin, HamDesk never does
-    if (q.headers.get('upgrade')?.toLowerCase() !== 'websocket' || q.headers.has('origin')) return no(404, 'Not found')
+    if (q.headers.get('upgrade')?.toLowerCase() !== 'websocket') return no(404, 'Not found')
+    // browsers always send an origin, HamDesk never does. Only the phone page from here may be a browser
+    const from = q.headers.get('origin'), u = new URL(q.url), phone = from !== null
+    if (phone !== (u.pathname === '/phone/ws') || (phone && from !== u.origin)) return no(404, 'Not found')
+    // a page can not set headers, so there the pass and the name of the phone come as protocols
+    const [kind, ticket, me] = phone ? (q.headers.get('sec-websocket-protocol') ?? '').split(',').map(x => x.trim()) : []
     // OWNER is a hash, set when this was deployed. Without it nobody gets in
-    const pass = q.headers.get('authorization')?.match(/^Bearer ([\w-]{20,80})$/)?.[1]
-    if (!pass || !env.OWNER) return no(403, 'No')
+    const pass = phone ? kind === 'hamdesk' && /^[\w-]{55}$/.test(ticket) && ticket : q.headers.get('authorization')?.match(/^Bearer ([\w-]{20,80})$/)?.[1]
+    if (!pass || !env.OWNER) return phone ? why(403) : no(403, 'No')
     const who = await hash(pass) === env.OWNER ? '' : await friend(pass, env.OWNER)
-    // only the owner can be the station
-    if (who === null || (who && (q.headers.get('x-hamdesk') !== 'guest' || off.get(who) > Date.now()))) return no(403, 'No')
+    // only the owner can be the station, and the owner's own pass has no business in a browser
+    if (who === null || (phone && !who) || (who && ((!phone && q.headers.get('x-hamdesk') !== 'guest') || off.get(who) > Date.now()))) return phone ? why(403) : no(403, 'No')
     const headers = new Headers(q.headers)
     headers.set('x-who', who)
-    try {
-      const r = await env.ROOM.get(env.ROOM.idFromName('main')).fetch(new Request(q, { headers }))
-      if (r.status === 403 && who) { if (off.size > 500) off.clear(); off.set(who, Date.now() + 20000) }
-      return r
-    }
-    catch (e) { return /exceed|free tier/i.test(e.message) ? no(429, 'Used up for today') : no(503, 'Try again') }
+    if (phone) { headers.set('x-hamdesk', 'guest'); headers.set('x-me', me ?? ''); headers.delete('x-take') }
+    let r
+    try { r = await env.ROOM.get(env.ROOM.idFromName('main')).fetch(new Request(q, { headers })) }
+    catch (e) { r = /exceed|free tier/i.test(e.message) ? no(429, 'Used up for today') : no(503, 'Try again') }
+    if (r.status === 403 && who) { if (off.size > 500) off.clear(); off.set(who, Date.now() + 20000) }
+    return !phone ? r : r.status === 101 ? page(r.webSocket) : why(r.status)
   }
 }
 
@@ -74,7 +81,7 @@ export class Room extends DurableObject {
     }
     this.ctx.acceptWebSocket(here, [as, `n${id}`])
     here.serializeAttachment({ as, id, who, me, many })
-    if (as === 'station' && many) here.send('many')
+    if (as === 'station' && many) { here.send('many'); here.send('page') }
     if (as === 'guest') this.live('station')?.send(who ? `o:${id}:${who}` : `o:${id}`)
     return new Response(null, { status: 101, webSocket: there })
   }

@@ -11,11 +11,12 @@ export async function relay(port: number, pass: string, o: Opt = {}) {
 async function real(port: number, pass: string, o: Opt) {
   let stuck = false, came = 0
   class Side {
-    readyState = 1; ws?: WebSocket; att: unknown; tags: string[] = []; early: (string | Buffer)[] = []
+    readyState = 1; why: [number?, string?] = []; ws?: WebSocket; att: unknown; tags: string[] = []; early: (string | Buffer)[] = []
     serializeAttachment(x: unknown) { this.att = structuredClone(x) }
     deserializeAttachment() { return structuredClone(this.att) }
     send(d: string | ArrayBuffer) { const x = typeof d === 'string' ? d : o.spy && this.tags[0] === 'guest' ? o.spy(Buffer.from(d)) : Buffer.from(d); if (stuck) return; if (this.ws) this.ws.send(x); else this.early.push(x) }
-    close(code?: number, why?: string) { this.readyState = 2; this.ws?.close(code, why) }
+    accept() {}
+    close(code?: number, why?: string) { this.readyState = 2; this.why = [code, why]; this.ws?.close(code, why) }
   }
   class Pair { 0 = {}; 1 = new Side(); constructor() { this[0] = { side: this[1] } } }
   class Reply { status: number; headers: Map<string, string>; webSocket?: { side: Side }; constructor(public body: string | null, i: { status: number; headers?: Record<string, string>; webSocket?: { side: Side } }) { this.status = i.status; this.headers = new Map(Object.entries(i.headers ?? {})); this.webSocket = i.webSocket } }
@@ -29,16 +30,16 @@ async function real(port: number, pass: string, o: Opt) {
   let line = Promise.resolve<unknown>(0)
   const next = <T>(f: () => T | Promise<T>): Promise<T> => { const p = line.then(f); line = p.catch(e => console.error('worker', e)); return p }
   const env = { OWNER: createHash('sha256').update(pass).digest('hex'), ROOM: { idFromName: () => 0, get: () => ({ fetch: (q: Request) => next(() => room.fetch(q)) }) } }
-  const srv = http.createServer((_q, s) => { s.writeHead(426).end() }), wss = new WebSocketServer({ noServer: true })
+  const srv = http.createServer((_q, s) => { s.writeHead(426).end() }), wss = new WebSocketServer({ noServer: true, handleProtocols: p => p.values().next().value ?? false })
   srv.on('upgrade', async (q, sk, head) => {
     sk.on('error', () => {})
     const h = new Headers(); for (const [k, v] of Object.entries(q.headers)) if (k !== 'connection' && typeof v === 'string') h.set(k, v)
-    const r: Reply = await main.fetch({ headers: h, url: 'http://x/' } as never, env)
+    const r: Reply = await main.fetch({ headers: h, url: `http://${q.headers.host}${q.url}` } as never, env)
     if (r.status !== 101) { sk.end(`HTTP/1.1 ${r.status} No\r\n${[...r.headers].map(([k, v]) => `${k}: ${v}\r\n`).join('')}Content-Length: 0\r\nConnection: close\r\n\r\n`); return }
     const s = r.webSocket!.side
     wss.handleUpgrade(q, sk, head, w => {
       s.ws = w; w.on('error', () => {}); for (const x of s.early) w.send(x)
-      if (s.readyState !== 1) { w.close(); return }
+      if (s.readyState !== 1) { w.close(...s.why); return }
       w.on('message', (d: Buffer, bin) => { if (stuck) return; if (!bin && d.toString() === 'p') { w.send('q'); return } came++; const x = bin ? new Uint8Array(d).buffer : d.toString(); void next(() => room.webSocketMessage(s, x)) })
       w.on('close', () => { s.readyState = 3; void next(() => room.webSocketClose(s)).then(() => socks.delete(s)) })
     })

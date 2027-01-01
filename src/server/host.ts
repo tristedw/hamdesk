@@ -39,6 +39,10 @@ export interface HostTo {
 }
 /** Events worth passing on, spots and logs stay home. */
 export const PASS = new Set(['radio', 'panel', 'meter', 'seek', 'rotor', 'rotorLog', 'scope', 'tx', 'sdr', 'sdrState'])
+/** Too much for a phone that does not draw it. */
+const HEAVY = new Set(['scope', 'sdr', 'sdrState', 'rotorLog'])
+/** The owner, on a computer or with their own phone. */
+const boss = (l: Link) => !l.pal || !!l.pal.phone
 /** These outlast a visit, so listening is not enough for them. */
 const DEEP = new Set(['power', 'menuWrite', 'memWrite', 'sdrCfg', 'sdrLook', 'sdrFind', 'sdrHook', 'sdrLine'])
 /** These put out power, so they need leave to send. */
@@ -55,6 +59,10 @@ interface Link {
   id: number; w: Sock; /** not set for the owner */ pal?: Pal; /** which of the owner's computers */ me: string; name: string
   /** it knows about sharing. One from before that can only operate, alone. */
   many: boolean
+  /** a phone, which has no use for the waterfall */
+  lite: boolean
+  /** wants no sound, to save data */
+  deaf: boolean
   heard: number
   /** when it asked for the radio, and when it was told no */
   asks: number; no: number
@@ -134,7 +142,7 @@ export class Host {
       if (l) { if (!this.links.has(l)) return; l.heard = Date.now(); if (bin) { if (l === this.op) this.sound(d as Buffer) } else this.take(l, d.toString()); return }
       if (bin || asked) return
       asked = true
-      let m: { k?: string; p?: number; n?: string; a?: string; name?: string; take?: boolean; many?: boolean; me?: string; calm?: boolean }
+      let m: { k?: string; p?: number; n?: string; a?: string; name?: string; take?: boolean; many?: boolean; me?: string; calm?: boolean; lite?: boolean; deaf?: boolean }
       try { m = JSON.parse(d.toString()) } catch { w.terminate(); return }
       if (m?.k !== 'hi' || typeof m.n !== 'string' || m.n.length < 16) { w.terminate(); return }
       const n = m.n, fits = (k: string) => !!k && sameText(m.a, proof(k, 'guest', mine, n)), pal = from === '' ? undefined : this.pals.find(p => p.may !== 'off' && (from === undefined || p.id === from) && fits(p.key)), key = pal?.key ?? this.key
@@ -147,7 +155,7 @@ export class Host {
       if (!old && [...this.links].filter(x => !x.pal === !pal).length >= (pal ? MOST : 3)) { no('Too many people are at the station right now. HamDesk connects when there is room.'); return }
       known()
       const was = !!old && old === this.op
-      l = { id: ++this.ids, w, pal, me, name: pal?.name ?? String(m.name || 'Another computer').slice(0, 60), many, heard: Date.now(), asks: 0, no: 0 }
+      l = { id: ++this.ids, w, pal, me, name: pal?.name ?? String(m.name || 'Another computer').slice(0, 60), many, lite: m.lite === true, deaf: m.deaf === true, heard: Date.now(), asks: 0, no: 0 }
       // for one person the newest link counts, the old one may be dead
       if (old) { const why = 'Another computer connected to the station.'; if (was) { this.halt(why); this.op = null } this.links.delete(old); this.say(old.w, { k: 'no', why }); old.w.close() }
       this.links.add(l); this.came = Date.now()
@@ -176,7 +184,7 @@ export class Host {
   // ---- who has the radio
   /** is it held for somebody else */
   private keeps(pal: string | undefined, me: string) { const k = this.kept; return !!k && k.until > Date.now() && !(k.pal === pal && (pal || k.me === me)) }
-  private called(l: Link) { return l.pal ? l.pal.name : 'The owner' }
+  private called(l: Link) { return boss(l) ? 'The owner' : l.name }
   /** Puts someone else in charge, or nobody. Nobody has to connect again. */
   private pass(to: Link | null, why: string, quiet = false) {
     const was = this.op
@@ -197,8 +205,8 @@ export class Host {
     const op = this.op, mine = op === l, other = () => { const x = [...this.links].find(x => x.id === (q as { id?: number }).id); if (!mine) throw new Error('Only the one operating can do that'); if (!x || x === l) throw new Error('They are not here any more'); return x }
     if (q?.do === 'ask' || q?.do === 'take') {
       if (mine) return
-      if (!op && (!l.pal || !this.keeps(l.pal.id, l.me))) { this.pass(l, ''); return }
-      if (!l.pal && q.do === 'take') { this.pass(l, 'The owner took over the station.'); return }
+      if (!op && (boss(l) || !this.keeps(l.pal?.id, l.me))) { this.pass(l, ''); return }
+      if (boss(l) && q.do === 'take') { this.pass(l, 'The owner took over the station.'); return }
       if (q.do === 'take') throw new Error(op ? `${this.called(op)} is operating. Ask for control instead.` : 'The one operating just dropped out. Their place is kept for a few seconds.')
       if (Date.now() - l.no < 60000) throw new Error('They said not now. Ask again in a minute.')
       l.asks ||= Date.now()
@@ -214,7 +222,7 @@ export class Host {
   /** The operator did something. */
   private act() { this.last = Date.now(); if (this.warned) { this.warned = 0; this.push() } }
   private crowd(l: Link): Crowd {
-    return { me: l.id, op: this.op?.id ?? 0, tx: this.air, soon: !!this.warned, list: [...this.links].map(x => ({ id: x.id, name: x.pal || !l.pal ? x.name : 'The owner', owner: !x.pal, asks: !!x.asks })) }
+    return { me: l.id, op: this.op?.id ?? 0, tx: this.air, soon: !!this.warned, list: [...this.links].map(x => ({ id: x.id, name: boss(x) && !boss(l) ? 'The owner' : x.name, owner: boss(x), asks: !!x.asks })) }
   }
   private told = ''
   private push() {
@@ -237,6 +245,7 @@ export class Host {
   private run(l: Link, name: string, a: unknown[]): unknown {
     const nr = a[0] === 2 ? 2 : 1
     this.asker = l.pal
+    if (name === 'sound') { l.deaf = a[0] === false; return }
     if (name === 'turn') return this.turn(l, a[0] as TurnAsk)
     if (Object.hasOwn(this.to.own, name)) { if (l.pal) throw new Error('Only the owner of the station can do that'); return (this.to.own[name] as (...x: unknown[]) => unknown)(...a) }
     if (l.pal && l.pal.may !== 'send' && DEEP.has(name)) throw new Error('The owner of the station only lets you listen')
@@ -336,12 +345,13 @@ export class Host {
     const j = JSON.stringify({ e: k, v }), soon = k === 'scope' || k === 'meter' || k === 'panel' || k === 'sdr'
     for (const l of this.links) {
       const w = l.w, room = l === this.op ? 1 : 0.5
+      if (l.lite && HEAVY.has(k)) continue
       if (w.readyState !== 1 || ((k === 'scope' || k === 'meter') && w.bufferedAmount > 20000 * room) || (k === 'sdr' && w.bufferedAmount > 12000 * room)) continue
       if (w.later && soon) w.later(j); else w.send(j)
     }
   }
   /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. Who listens in needs none while the radio sends. */
-  rx(d: Buffer) { if (d[0] === RX) for (const l of this.links) if (l.w.readyState === 1 && (l === this.op || !this.air) && l.w.bufferedAmount < (l === this.op ? 24000 : 14000)) l.w.send(d) }
+  rx(d: Buffer) { if (d[0] === RX) for (const l of this.links) if (!l.deaf && l.w.readyState === 1 && (l === this.op || !this.air) && l.w.bufferedAmount < (l === this.op ? 24000 : 14000)) l.w.send(d) }
   knock(p: Pal) { this.to.knock(p) }
   /** Someone is here and did something in the last while, or just came. */
   busy(ms: number) { return this.on > 0 || (this.links.size > 0 && Date.now() - Math.max(this.last, this.came) < ms) }

@@ -349,6 +349,27 @@ If the page says your relay is too old for friends or for listening in, download
 `node deploy.mjs same` in its `relay` folder and paste your relay line. The line and
 your friends' codes stay the same.
 
+### Use it from your phone
+
+Tune, listen, send CW and turn the rotor from an iPhone or Android phone. It is a web page on
+your own relay, so there is no app to install.
+
+1. Settings, Remote station, **On a phone**, at the radio or on a computer that is connected
+   to it. Type a name and press **Add a phone**.
+2. Point the phone's camera at the QR code and open the link.
+3. In the browser menu pick Add to Home Screen. It opens like an app from then on.
+
+The CW page starts in practice, you only hear your own tone. **Go on air** makes the paddles
+and messages key the radio. It goes back to practice when you leave the page or the link drops,
+and **Stop sending** stops everything. The radio only sends if **It may transmit** is
+ticked at the station.
+
+Each phone has its own code. If you lose one, press **Remove** next to it and it is out at once.
+You can't talk from the phone, only send CW. Friends can use the page too: they open your relay's
+address with `/phone` at the end and paste the code you gave them.
+
+If HamDesk says your relay doesn't have the phone page yet, update it like above.
+
 ### Set up a relay
 
 The relay is a tiny program on your own Cloudflare account. The free plan is enough,
@@ -429,6 +450,7 @@ Using a remote station? Both computers do this on their own.
 | Listening, tuning and CW messages over the relay | The paddle keyer over the relay |
 | Updates on Windows and Mac | Voice over the relay, no power out yet |
 | | Every SDR |
+| | The phone page |
 
 The contest picker says which contests have only a rough score. Open an issue if your
 radio misbehaves, with the model and what the light in Settings says.
@@ -443,6 +465,9 @@ npm start          # run it
 npm test           # needs socat for the serial tests
 npm run package    # zips for every system, in out/
 ```
+
+`npm run phone` builds the phone page into `relay/site`, and `npm run build` does it too. Commit
+that folder, the relay is put up from it as it is.
 
 `native/sdr` has the small programs that talk to an SDR, made from `native/sdr.c`. After a
 change there run `native/build.sh`, it needs `pip install ziglang`.

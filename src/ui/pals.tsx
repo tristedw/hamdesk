@@ -25,7 +25,7 @@ export function Pals({ s }: { s: Settings }) {
     {l.relay && l.solo && <p className="k-mult">Your relay is from before listening in, so only one person gets in at a time. Update it once: run <b>node deploy.mjs same</b> in the relay folder and paste your relay line. The line and all codes stay the same.</p>}
     <ul className="pl">
       <li><span className="pl-n"><b>{me}</b><small className={onNow || c ? 'pl-on' : ''}>{onNow ? 'Operating' : c ? 'Listening in, can always take control' : 'Owner, can always take control'}</small></span></li>
-      {l.list.map(p => <li key={p.id}>
+      {l.list.filter(p => !p.phone).map(p => <li key={p.id}>
         <span className="pl-n"><b>{p.name}</b><small className={p.on || p.here ? 'pl-on' : ''}>{p.on ? 'Operating' : p.here ? 'Listening in' : p.may === 'off' ? 'No access' : p.seen ? (Date.now() - p.seen < 60000 ? 'Here a moment ago' : `Last here ${ago(p.seen)} ago`) : 'Never been here'}</small></span>
         <Seg label={`What ${p.name} may do`} v={p.may} o={[['off', 'Off'], ['listen', 'Listen and tune'], ['send', 'Transmit too']]} set={may => { ask({ do: 'may', id: p.id, may }).catch(fail) }} />
         <span className="row"><button className="b" disabled={p.may === 'off' || !l.relay} onClick={() => copy(p.id, p.name)}>Copy their code</button>
@@ -34,5 +34,5 @@ export function Pals({ s }: { s: Settings }) {
     {l.idle !== undefined && <div className="form"><Fld l="Control goes free after doing nothing for" w2 hint="Only when someone else is there too, with a warning first, and never while sending"><select value={l.idle} onChange={e => { ask({ do: 'idle', min: +e.target.value }).catch(fail) }}>{[...new Set([0, 2, 5, 10, 15, 30, 60, l.idle])].sort((a, b) => a - b).map(m => <option key={m} value={m}>{m ? `${m} minutes` : 'Never'}</option>)}</select></Fld></div>}
     <form className="form" onSubmit={e => { e.preventDefault(); add() }}><Fld l="Name or call of a friend"><input value={name} maxLength={40} onChange={e => setName(e.target.value)} /></Fld><button className="b main" disabled={!name.trim()}>Add a friend</button></form>
     <p className="dim">Your friend installs HamDesk, opens Settings, Remote station, Radio is somewhere else, and pastes their code. It holds everything, there is no relay to fill in. One person has control, up to six friends can be there and listen in. Nobody can push you off.</p>
-    {l.list.some(p => p.may === 'send') && (l.send ? <p>Friends who transmit do it from your station, so you answer for it. Only allow people who are licensed for it.</p> : <p className="k-mult">Nobody can transmit until It may transmit is ticked at the radio.</p>)}</>
+    {l.list.some(p => p.may === 'send' && !p.phone) && (l.send ? <p>Friends who transmit do it from your station, so you answer for it. Only allow people who are licensed for it.</p> : <p className="k-mult">Nobody can transmit until It may transmit is ticked at the radio.</p>)}</>
 }

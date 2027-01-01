@@ -5,6 +5,7 @@ import { Part } from './part.tsx'
 import { Num, Txt, useDevs, type Set2 } from './settings.tsx'
 import { rpc } from './rpc.ts'
 import { Pals } from './pals.tsx'
+import { Phones } from './phones.tsx'
 import { listens, names, turn } from './crew.tsx'
 import { useFarSound } from './far.ts'
 import { STATION, dropFar, makeCode, readCode, readRelay, useFar } from '../core/station.ts'
@@ -75,7 +76,7 @@ function Away({ s, set }: { s: Settings; set: Set2 }) {
       {h.send && !s.audio.voiceOut[0] && <p className="k-mult">Pick where voice plays to the radio in Sound, Voice messages. No voice goes out until then.</p>}
       <p className="dim">{h.relay ? 'Both computers dial out to the relay and encrypt what they send. No port is open here.' : 'Only programs on this computer can reach the port, so the other computer needs a relay to get here. Nothing is open to the internet.'}</p></>}</>
 }
-export function FarSet({ s, set }: { s: Settings; set: Set2 }) { return <><Part t="Radio is somewhere else"><Home s={s} set={set} /></Part><Part t="Radio is here"><Away s={s} set={set} /></Part><Part t="Who can use it"><Pals s={s} /></Part></> }
+export function FarSet({ s, set }: { s: Settings; set: Set2 }) { return <><Part t="Radio is somewhere else"><Home s={s} set={set} /></Part><Part t="Radio is here"><Away s={s} set={set} /></Part><Part t="Who can use it"><Pals s={s} /></Part><Part t="On a phone"><Phones s={s} /></Part></> }
 
 /** On the radio computer while someone else is using it. Nothing here moves, so a slow computer can rest. */
 export function Guest({ show }: { show: () => void }) {

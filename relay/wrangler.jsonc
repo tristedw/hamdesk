@@ -2,6 +2,8 @@
   // deploy.mjs fills in the name and the owner
   "main": "worker.js",
   "compatibility_date": "2026-05-01",
+  // the phone page. Nothing in it is secret, and Cloudflare does not count these requests
+  "assets": { "directory": "./site" },
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": false },

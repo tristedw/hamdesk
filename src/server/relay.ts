@@ -111,7 +111,7 @@ export function viaRelay(at: string, pass: string, key: string, take = true, bus
   return p
 }
 
-export interface RelayState { s: 'wait' | 'on' | 'no'; why?: string; old?: boolean; solo?: boolean }
+export interface RelayState { s: 'wait' | 'on' | 'no'; why?: string; old?: boolean; solo?: boolean; page?: boolean }
 /** The station's end. Stays at the relay and waits for someone to come. */
 export class RelayPost {
   private w?: WebSocket
@@ -151,6 +151,7 @@ export class RelayPost {
       if (bin) { const b = d as Buffer; if (!this.many) this.pipes.values().next().value?.take(b); else if (b.length > 4) this.pipes.get(b.readUInt32BE(0))?.take(b.subarray(4)); return }
       const t = d.toString()
       if (t === 'many') { this.many = true; return }
+      if (t === 'page') { this.tell({ s: 'on', page: true }); return }
       if (t === 'g') { clearTimeout(this.ack); if (!this.many) this.tell({ s: 'on', solo: true }); return }
       if (t.startsWith('w:')) { this.o.knock(t.slice(2)); return }
       const m = t.match(/^([ox]):(\d+)(?::([\w-]{12}))?$/)

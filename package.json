@@ -9,7 +9,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "vite build && vite build -c vite.mic.ts && node build.mjs",
+    "phone": "vite build -c vite.phone.ts",
+    "build": "vite build && vite build -c vite.mic.ts && npm run phone && node build.mjs",
     "start": "npm run build && electron .",
     "server": "npm run build && node dist/server.cjs",
     "package": "npm run build && node package.mjs"
@@ -41,6 +42,7 @@
     "electron": "^45.8.2",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.1",
+    "qrcode-generator": "^2.0.4",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

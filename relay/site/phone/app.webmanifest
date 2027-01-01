@@ -1,0 +1,1 @@
+{ "name": "HamDesk", "short_name": "HamDesk", "id": "/phone", "start_url": "/phone", "scope": "/phone", "display": "standalone", "background_color": "#13252a", "theme_color": "#13252a", "icons": [{ "src": "/phone/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }] }
