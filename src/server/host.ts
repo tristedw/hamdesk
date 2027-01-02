@@ -350,8 +350,8 @@ export class Host {
       if (w.later && soon) w.later(j); else w.send(j)
     }
   }
-  /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. Who listens in needs none while the radio sends. */
-  rx(d: Buffer) { if (d[0] === RX) for (const l of this.links) if (!l.deaf && l.w.readyState === 1 && (l === this.op || !this.air) && l.w.bufferedAmount < (l === this.op ? 24000 : 14000)) l.w.send(d) }
+  /** Sound from the radio. Late blocks are worth nothing, so they are dropped when the link is full. Who listens in hears it all the time, also while somebody sends. */
+  rx(d: Buffer) { if (d[0] === RX) for (const l of this.links) if (!l.deaf && l.w.readyState === 1 && l.w.bufferedAmount < (l === this.op ? 24000 : 14000)) l.w.send(d) }
   knock(p: Pal) { this.to.knock(p) }
   /** Someone is here and did something in the last while, or just came. */
   busy(ms: number) { return this.on > 0 || (this.links.size > 0 && Date.now() - Math.max(this.last, this.came) < ms) }

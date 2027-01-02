@@ -664,7 +664,7 @@ export class Hub {
       if (this.boxUp && !was) { this.boxAim(); this.boxSpeed(); if (this.boxGone) this.alert('info', 'The CW keyer is connected again'); this.boxGone = false }
       if (was && !this.boxUp) { this.boxGone = true; this.alert('warn', s.why ?? 'The CW keyer was unplugged') }
     })
-    b.on('key', d => this.emit('padKey', d)); b.on('text', t => this.emit('padText', t))
+    b.on('key', d => this.emit('padKey', { down: d, at: Date.now() })); b.on('text', t => this.emit('padText', t))
     b.on('el', e => { try { this.padEl(this.ui.active, e) } catch (x) { if (Date.now() - this.boxSaid > 4000) { this.boxSaid = Date.now(); this.alert('warn', (x as Error).message) } } })
   }
   /** The paddle is only ours while it can reach a radio. Otherwise the keyer types, so keying through a remote desktop still works. */

@@ -124,7 +124,7 @@ export function farStart() {
   })
   on('far', x => {
     if (x.s !== 'on') re = new Resample(RATE, 48000)
-    // the station sends us no sound while somebody else sends, that is not a hole
+    // a station from before 0.7.31 sends us no sound while somebody else sends, that is not a hole
     else if (x.crowd?.tx && x.crowd.op !== x.crowd.me) rx?.then(k => k.node.port.postMessage('rest')).catch(() => {})
   })
   let last = ''

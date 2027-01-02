@@ -333,7 +333,8 @@ folder, your codes, the relay and who can use it stay with you. Only VOX goes of
 **Off** cuts one person off at once, the others keep their codes.
 
 One person has control, the others listen in: they hear what the radio hears and see the dial,
-the meters and the waterfall. While the radio sends they see who it is. A bar at the top of
+the meters and the waterfall, also while someone else sends. Only the one sending has the radio
+turned off. They see who it is. A bar at the top of
 the window says who is there:
 
 - **Ask for control** asks the one operating, who can press **Hand over** or **Not now**. If they

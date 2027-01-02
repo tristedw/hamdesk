@@ -167,6 +167,14 @@ describe('paddle', () => {
     expect(a.map(x => Math.round(x.at))).toEqual([370, 490, 610, 730])
     expect(f.next(9000, { dah: false, gap: 500, wpm: 20 }).at).toBe(9370)
   })
+  it('keeps every gap when the key line starts late', async () => {
+    const at: number[] = []; let n = 0
+    const k = { cfg: keyerCfg(1), ok: true, stop() {}, shift: async (l: [number, object][], end: number) => { await nap(n++ ? 2 : 300); const t = performance.now(); for (const [w] of l) at.push(t + w); await nap(Math.max(0, t + end - performance.now())); return true } }
+    const dit = 1200 / 28, p = new Paddle(k as never, 250, { on() {}, off() {} }, 150)
+    for (const [i, dah] of [true, false, true, false, true, true].entries()) { await nap(dit * (dah ? 3 : 1)); p.put({ dah, gap: i ? dit : 9000, wpm: 28 }); await nap(dit) }
+    await wait(() => at.length === 12)
+    for (let i = 1; i < 12; i++) expect(Math.abs(at[i] - at[i - 1] - dit * (i % 2 && [0, 2, 4, 5].includes((i - 1) / 2) ? 3 : 1))).toBeLessThan(14)
+  })
   it('keeps a letter whole when it starts with a dit at a slow speed', () => {
     // heard when each one ends, and the dah comes 150 ms late
     const dit = 1200 / 14, f = new Fist(250), a = f.next(dit, { dah: false, gap: 2000, wpm: 14 }), b = f.next(dit * 5 + 150, { dah: true, gap: 90, wpm: 14 })
@@ -289,6 +297,25 @@ describe('paddle keyer on USB', () => {
       x.set(s => { s.paddle.on = false }); await b.close()
     }
   }, 20000)
+  it('the tone keeps its lengths when the marks come in unevenly', () => {
+    let P: any, t = 0; const wall = 1e12, real = Date.now
+    const g = globalThis as unknown as { currentTime?: number }
+    try {
+      new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', fs.readFileSync('src/ui/public/side.js', 'utf8'))(class { port = { onmessage: null as any } }, (_n: string, c: unknown) => { P = c }, 48000)
+      g.currentTime = 0; Date.now = () => wall + t
+      const dit = 1200 / 28, p = new P(), ch = { onmessage: null as any }, ev: { at: number; down: boolean }[] = []
+      p.port.onmessage({ data: { port: ch } }); p.port.onmessage({ data: { vol: 1, hz: 600, dit } })
+      let x = 50, i = 0; for (const c of '-.-.--.-') { ev.push({ at: x + (i++ % 3) * 6, down: true }); x += dit * (c === '-' ? 3 : 1); ev.push({ at: x + (i++ % 3) * 6, down: false }); x += dit }
+      const on: number[] = []; let was = false, last = 0
+      for (let n = 0; n < 700; n++) {
+        t = g.currentTime! * 1000; while (ev.length && ev[0].at <= t) { const e = ev.shift()!; ch.onmessage({ data: { down: e.down, at: wall + e.at } }) }
+        const o = [new Float32Array(128)]; p.process([], [o])
+        o[0].forEach((v, k) => { const now = t + k / 48; if (v) { if (!was) { was = true; on.push(now) } last = now } else if (was && now - last > 5) { was = false; on.push(last) } }); g.currentTime! += 128 / 48000
+      }
+      const l = on.flatMap((a, k) => (k % 2 ? [(a - on[k - 1] - 4) / dit] : []))
+      expect(l.map(Math.round)).toEqual([3, 1, 3, 1, 3, 3, 1, 3]); for (const a of l) expect(Math.abs(a - Math.round(a))).toBeLessThan(0.05)
+    } finally { Date.now = real; delete g.currentTime }
+  })
   it.runIf(canWire)('practice only makes the tone', async () => {
     const heard: [number, object][] = [], b = await plug(), x = await hunt(() => [b.path], 1, s => { s.paddle.practice = true })
     x.h.keyers[0] = lined(heard) as never; x.h.api.mode(1, 'CW'); await wait(() => b.host); await b.send('.-', 'A'); await nap(200)
@@ -509,8 +536,8 @@ describe('friends', () => {
     // but change nothing, not even when their HamDesk asks past its own window
     m.h.api.freq(1, 'A', 7100000); await said(m, 'is operating'); for (const c of [['freq', 1, 'A', 7100000], ['ptt', 1, true], ['ctl', 1, 'af', 3], ['rotorAct', 'rx', { t: 'stop' }]]) await expect(m.h.far!.call(c[0] as string, c.slice(1))).rejects.toThrow('is operating')
     expect((await m.h.api.ptt(1, true, '')).ok).toBe(false); m.h.stopTx(); voice(m); await nap(200); expect(s.rig().s).toMatchObject({ freqA: 14200000, ptt: false }); expect(m.rig().s.freqA).toBe(14200000)
-    // nothing to hear while the radio sends, so they are told who does
-    await me.h.api.ptt(1, true, ''); await wait(() => m.h.far!.s.crowd!.tx); got.length = own.length = 0; hear(); await wait(() => own.length); await nap(150); expect(got.length).toBe(0)
+    // they keep hearing it while somebody sends
+    await me.h.api.ptt(1, true, ''); await wait(() => m.h.far!.s.crowd!.tx); got.length = own.length = 0; hear(); await wait(() => own.length && got.length)
     m.h.stopTx(); await nap(150); expect(s.rig().s.ptt).toBe(true); await me.h.api.ptt(1, false, ''); await wait(() => !m.h.far!.s.crowd!.tx)
     m.h.far!.close(); await wait(() => !(s.last('host') as { also: string[] }).also.includes('A')); expect(role(me)).toBe('on')
   }, 30000)

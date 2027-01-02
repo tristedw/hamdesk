@@ -15,8 +15,8 @@ export interface Running { url: string; port: number; hub: Hub; close: () => Pro
 /** Serves the window and its socket. Only this computer can reach it, and only with the token. */
 export function serve(o: { dir: string; ui: string; data: string; version: string; port?: number; /** take another port when that one is in use */ any?: boolean; token?: string; seal?: Seal }): Promise<Running> {
   const token = o.token ?? randomBytes(24).toString('base64url')
-  const socks = new Set<WebSocket>()
-  const hub = new Hub(o.dir, o.data, o.version, (k, v) => { if (!socks.size) return; const s = JSON.stringify([k, v]); for (const w of socks) if (w.readyState === 1 && !((k === 'scope' || k === 'sdr') && w.bufferedAmount > 200000)) w.send(s) }, o.seal)
+  const socks = new Set<WebSocket>(), pads = new Set<WebSocket>()
+  const hub = new Hub(o.dir, o.data, o.version, (k, v) => { if (k === 'padKey') for (const w of pads) w.send(JSON.stringify(v)); if (!socks.size) return; const s = JSON.stringify([k, v]); for (const w of socks) if (w.readyState === 1 && !((k === 'scope' || k === 'sdr') && w.bufferedAmount > 200000)) w.send(s) }, o.seal)
   hub.ui0 = o.ui; hub.applyMic(); hub.applyHost()
   hub.toWindow = d => { for (const w of socks) if (w.readyState === 1 && w.bufferedAmount < 200000) w.send(d) }
   const same = (a?: string | null) => { if (!a) return false; const x = Buffer.from(a), y = Buffer.from(token); return x.length === y.length && timingSafeEqual(x, y) }
@@ -55,6 +55,8 @@ export function serve(o: { dir: string; ui: string; data: string; version: strin
     wss.handleUpgrade(q, sk, head, w => {
       const nm = q.url?.match(/^\/noise\/(app|own)\/(\w+)$/)
       if (nm) return noiseSocket(w, path.join(nm[1] === 'own' ? o.dir : o.data, 'noise'), nm[2])
+      // the sidetone listens on its own, past the window
+      if (q.url === '/pad') { pads.add(w); w.on('close', () => pads.delete(w)); return }
       socks.add(w)
       w.on('close', () => { socks.delete(w); hub.left() })
       w.on('message', async (d, bin) => {

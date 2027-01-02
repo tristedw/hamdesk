@@ -184,7 +184,7 @@ parentPort.on('message', async m => {
   parentPort.postMessage({ id: m.id, ok, seen })
 })`
 /** On Windows a small program of its own moves the lines, borrowing the open port for one message at a time.
- *  It only runs while there is something to send. Having it up when the app starts keeps the window from drawing. */
+ *  It only runs while there is something to send, and some minutes after because starting it takes a slow computer a while. Having it up when the app starts keeps the window from drawing. */
 class Pins {
   private p?: ChildProcessWithoutNullStreams
   private done?: (b: boolean) => void
@@ -198,7 +198,7 @@ class Pins {
     p.stdin.on('error', () => {}); p.on('error', gone); p.on('exit', gone)
     p.stdout.on('data', d => { for (const l of String(d).split(/\r?\n/)) if (l === `D ${this.nr}`) this.end(true); else if (l[0] === 'E') this.end(false) })
   }
-  private end(b: boolean) { const f = this.done; this.done = undefined; f?.(b); clearTimeout(this.idle); this.idle = setTimeout(() => { this.close() }, 15000); this.idle.unref() }
+  private end(b: boolean) { const f = this.done; this.done = undefined; f?.(b); clearTimeout(this.idle); this.idle = setTimeout(() => { this.close() }, 180000); this.idle.unref() }
   private put(s: string) { this.p?.stdin.write(s + '\n') }
   play(fd: number, list: [number, Lines][], end: number, now: Lines) {
     const n = (o: Lines) => (o.dtr ? 1 : 0) + (o.rts ? 2 : 0), o = [`o ${fd} ${n(now)}`, 'z']
