@@ -224,7 +224,27 @@ export function onPaddle(e: KeyboardEvent) {
   if (!s.set.far.on || e.repeat || (s.set.talk.key && e.code === s.set.talk.key)) return
   if (paddle.key(e.code, e.key, e.type === 'keydown')) { e.preventDefault(); e.stopImmediatePropagation() }
 }
-export const paddleOff = () => paddle.clear()
+export const paddleOff = () => { paddle.clear(); arrowOff() }
+/** Arrow keys that are down now, and which side they are. */
+const arrows = new Map<string, 'dit' | 'dah'>()
+let beat: ReturnType<typeof setInterval> | undefined
+const drop = () => { clearInterval(beat); beat = undefined; arrows.clear() }
+function arrowOff() { if (!arrows.size) return; drop(); rpc.arrowOff().catch(() => {}) }
+/** The left and right arrow keys as a paddle. In text boxes and on sliders they keep their own job, the log entry sends. */
+export function onArrow(e: KeyboardEvent) {
+  const k = arrows.get(e.code), { set } = get(), a = set.paddle.arrows
+  if (e.type === 'keyup') { if (k) { e.preventDefault(); e.stopImmediatePropagation(); arrows.delete(e.code); if (!arrows.size) drop(); rpc.arrow(k, false).catch(() => {}) } return }
+  // a Mac never says that a key went up while Command is down
+  if (e.key === 'Meta') return arrowOff()
+  if (!a.on || (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.code === set.talk.key) return
+  const t = e.target as HTMLElement | null
+  if (!k && t?.closest?.('input:not([type=checkbox],[type=radio],[type=button]),textarea,select,[contenteditable]') && !t.closest('[data-entry]')) return
+  e.preventDefault(); e.stopImmediatePropagation()
+  if (k || e.repeat) return
+  const side = (e.code === 'ArrowLeft') !== a.swap ? 'dit' : 'dah'
+  arrows.set(e.code, side); beat ??= setInterval(() => { rpc.arrowStill().catch(() => {}) }, 250)
+  rpc.arrow(side, true).catch(fail)
+}
 export function onTalk(e: KeyboardEvent) {
   const t = get().set.talk
   if (!t.key || e.code !== t.key) return

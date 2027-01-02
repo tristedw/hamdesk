@@ -39,8 +39,14 @@ function Tape() {
   return <canvas ref={r} className="pd-tape" aria-hidden="true" />
 }
 
+/** Speed, what the key does and what it reads. */
+function Live({ wpm, set, off }: { wpm: number; set: (n: number) => void; off?: boolean }) {
+  const text = useS(x => x.padText).trim()
+  return <div className="pd-live"><div className="pd-wpm"><button className="b" aria-label="Slower" disabled={off || wpm <= 5} onClick={() => set(wpm - 1)}>-</button><b>{wpm}</b><span>wpm</span><button className="b" aria-label="Faster" disabled={off || wpm >= 50} onClick={() => set(wpm + 1)}>+</button></div><Tape /><div className="pd-read"><p className="pd-text">{text.slice(-34) || 'Send something'}</p>{text && <button className="plain pd-link" onClick={() => put({ padText: '' })}>Clear</button>}</div></div>
+}
+
 export function PaddleSet({ s, set }: { s: Settings; set: Set2 }) {
-  const p = s.paddle, st = useS(x => x.paddle), text = useS(x => x.padText), v = st.v, off = st.s !== 'on', [ports, setPorts] = useState<Awaited<ReturnType<typeof rpc.ports>>>([]), [sure, setSure] = useState(false)
+  const p = s.paddle, st = useS(x => x.paddle), ours = useS(x => x.wpm[x.act]), a = p.arrows, v = st.v, off = st.s !== 'on', [ports, setPorts] = useState<Awaited<ReturnType<typeof rpc.ports>>>([]), [sure, setSure] = useState(false)
   const look = () => { rpc.ports().then(setPorts).catch(fail) }
   useEffect(look, [])
   const [ending, setEnding] = useState(false)
@@ -51,7 +57,8 @@ export function PaddleSet({ s, set }: { s: Settings; set: Set2 }) {
   const C = (k: BoxKey, l: string) => !has(k) ? null : <Chk l={l} v={v[k] === 1} set={on => push(k, on ? 1 : 0)} />
   const script = (k: keyof ScriptSet, n: string | number) => { rpc.boxScript(k, n).then(() => set(x => { Object.assign(x.paddle.script, { [k]: n }) })).catch(fail) }
   const T = (k: keyof typeof SCRIPT_RANGE, l: string, unit: string, step: number) => <Slide l={l} unit={unit} step={step} v={p.script[k]} lo={SCRIPT_RANGE[k][0]} hi={SCRIPT_RANGE[k][1]} off={off} set={n => script(k, n)} />
-  const wpm = v.W ?? 0
+  const wpm = v.W ?? 0, arrow = (x: Partial<typeof a>) => set(y => { Object.assign(y.paddle.arrows, x) })
+  const delay = s.far.on && <><div className="pd-rows"><Slide l="Paddle delay" v={s.far.buffer} lo={50} hi={1000} step={10} unit=" ms" set={n => set(x => { x.far.buffer = n })} /></div><p className="dim">Raise the delay if your CW breaks up on the way to the station.</p></>
   const none = <p className="dim">Connect the keyer first, on the Keyer tab.</p>
   return <>
     <Part t="Keyer" bare>
@@ -63,24 +70,31 @@ export function PaddleSet({ s, set }: { s: Settings; set: Set2 }) {
         {st.old && <div className="row"><button className="b" disabled={ending} onClick={endOld}>Turn the old page off</button></div>}
         {!off && st.fw < 5 && <p>{st.fw === 0 ? 'This keyer has the first firmware. It only sends letters, so it can not key the radio.' : `This keyer has older firmware${st.fw > 1 ? `, version ${st.fw}` : ''}. It works, settings it does not have are left out.`} Load the current one from github.com/tristedw/remote-cw-keyer to get everything.</p>}
         {!off && <>
-          <div className="pd-live"><div className="pd-wpm"><button className="b" aria-label="Slower" disabled={wpm <= 5} onClick={() => push('W', wpm - 1)}>-</button><b>{wpm}</b><span>wpm</span><button className="b" aria-label="Faster" disabled={wpm >= 50} onClick={() => push('W', wpm + 1)}>+</button></div><Tape /><div className="pd-read"><p className="pd-text">{text.trim().slice(-34) || 'Send something'}</p>{text.trim() && <button className="plain pd-link" onClick={() => put({ padText: '' })}>Clear</button>}</div></div>
+          <Live wpm={wpm} set={n => push('W', n)} />
           {st.fw > 0 && <Fld l="The paddle"><Seg v={does} o={[['radio', 'Keys the radio'], ['tone', 'Practice, nothing goes out'], ...(has('K') || does === 'type' ? [['type', has('K') ? 'Types over USB' : 'Does nothing'] as const] : [])]} set={x => set(y => { y.paddle.practice = x === 'tone'; y.paddle.use = x === 'radio' })} /></Fld>}
-          {does === 'radio' && s.far.on && <div className="pd-rows"><Slide l="Paddle delay" v={s.far.buffer} lo={50} hi={1000} step={10} unit=" ms" set={n => set(x => { x.far.buffer = n })} /></div>}
-          {does === 'radio' && s.far.on && <p className="dim">Raise the delay if your CW breaks up on the way to the station.</p>}
+          {does === 'radio' && delay}
           {st.fw > 0 && does === 'radio' && !st.takes && <p className="dim">{s.far.on ? `${v.K ? 'It types over USB' : 'It keys nothing'} until the station is connected and lets you transmit.` : 'It needs a radio: connect to a station, or set CW to a DTR or RTS line.'} <button className="plain pd-link" onClick={() => dlg('settings', s.far.on ? 'remote' : 'cw')}>{s.far.on ? 'Station link' : 'CW settings'}</button></p>}
           <Chk l="Follow the CW speed in HamDesk" v={p.sync} set={on => set(x => { x.paddle.sync = on })} /></>}</>}
     </Part>
+    <Part t="Arrow keys"><Chk l="Use the left and right arrow keys as a paddle" v={a.on} set={on => arrow({ on })} />
+      {!a.on ? <p className="dim">{a.swap ? 'Left sends dahs, right sends dits.' : 'Left sends dits, right sends dahs.'} Hold both and they alternate. It works without the USB keyer.</p> : <>
+        <Live wpm={a.sync ? ours : a.wpm} off={a.sync} set={wpm => arrow({ wpm })} />
+        <Fld l="The arrow keys"><Seg v={a.practice ? 'tone' : 'radio'} o={[['radio', 'Key the radio'], ['tone', 'Practice, nothing goes out']]} set={x => arrow({ practice: x === 'tone' })} /></Fld>
+        {!a.practice && delay}
+        <Fld l="Iambic"><Seg v={a.b ? 'b' : 'a'} o={[['a', 'A'], ['b', 'B']]} set={x => arrow({ b: x === 'b' })} /></Fld>
+        <div className="chks"><Chk l="Dah on the left" v={a.swap} set={swap => arrow({ swap })} /><Chk l="Follow the CW speed in HamDesk" v={a.sync} set={sync => arrow({ sync })} /></div>
+        <p className="dim">They send from anywhere in HamDesk, also while you are in the log entry. In other text boxes and on sliders they move as usual.</p></>}</Part>
     <Part t="Paddle">{off ? none : <>{has('I') && <Fld l="Iambic"><Seg v={v.I ? 'b' : 'a'} o={[['a', 'A'], ['b', 'B']]} set={x => push('I', x === 'b' ? 1 : 0)} /></Fld>}
       <div className="pd-rows">{S({ k: 'M', l: 'Memory point', unit: '%', step: 5 })}{S({ k: 'D', l: 'Debounce', unit: ' ms' })}</div>
       {!has('M') && <p>This firmware has no paddle settings, only the speed.</p>}
       {has('M') && <p className="dim">Memory point is how far into a dit or dah the other paddle starts to count.</p>}
       {C('X', 'Swap paddles')}</>}</Part>
-    <Part t="Sidetone">{off ? none : <><Chk l="Play it on this computer" v={p.tone} set={on => set(x => { x.paddle.tone = on })} />{C('B', 'Play it on the piezo in the keyer')}
+    <Part t="Sidetone">{off && !a.on ? none : <><Chk l="Play it on this computer" v={p.tone} set={on => set(x => { x.paddle.tone = on })} />{C('B', 'Play it on the piezo in the keyer')}
       <div className="pd-rows"><Slide l="Volume" v={p.vol} lo={0} hi={100} unit="%" off={!p.tone} set={n => set(x => { x.paddle.vol = n })} />
-        {!!p.pitch && <Slide l="Pitch here" v={p.pitch} lo={300} hi={1200} step={10} unit=" Hz" off={!p.tone} set={n => set(x => { x.paddle.pitch = n })} />}{S({ k: 'P', l: p.pitch ? 'Pitch in the keyer' : 'Pitch', unit: ' Hz', step: 10 })}</div>
-      <Chk l="Another pitch on this computer than in the keyer" v={!!p.pitch} set={on => set(x => { x.paddle.pitch = on ? v.P ?? 600 : 0 })} />
+        {off ? <Slide l="Pitch" v={p.pitch || 600} lo={300} hi={1200} step={10} unit=" Hz" off={!p.tone} set={n => set(x => { x.paddle.pitch = n })} /> : !!p.pitch && <Slide l="Pitch here" v={p.pitch} lo={300} hi={1200} step={10} unit=" Hz" off={!p.tone} set={n => set(x => { x.paddle.pitch = n })} />}{S({ k: 'P', l: p.pitch ? 'Pitch in the keyer' : 'Pitch', unit: ' Hz', step: 10 })}</div>
+      {!off && <Chk l="Another pitch on this computer than in the keyer" v={!!p.pitch} set={on => set(x => { x.paddle.pitch = on ? v.P ?? 600 : 0 })} />}
       <div className="row"><button className="b" disabled={!p.tone || !p.vol} onClick={beep}>Play a test tone</button></div>
-      {st.fw === 0 && <p>This firmware does not say when the key goes down, so only the keyer itself makes the tone.</p>}
+      {!off && st.fw === 0 && <p>This firmware does not say when the key goes down, so only the keyer itself makes the tone.</p>}
       <p className="dim">Volume is for this computer. It plays where headphone alerts play. <button className="plain pd-link" onClick={() => dlg('settings', 'audio')}>Pick that in Sound</button></p></>}</Part>
     <Part t="While I send"><p>Your own CW comes back late from the radio, so HamDesk turns the radio down while you send and you only hear your sidetone.</p>
       <Fld l="Radio sound"><Seg v={p.quiet} o={[['mute', 'Off'], ['down', 'Turned down'], ['no', 'As it is']]} set={x => set(y => { y.paddle.quiet = x })} /></Fld>

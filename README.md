@@ -423,6 +423,11 @@ and can turn it off, because both would read the same port.
 It works with a remote station, or with a radio right there that is keyed by a serial port
 line. If your CW breaks up on the way, raise **Paddle delay** on the same page.
 
+No paddle with you? On the **Arrow keys** tab, tick **Use the left and right arrow keys as a
+paddle**. Left sends dits, right sends dahs, hold both and they alternate. It starts in
+practice. Set it to **Key the radio** when you are ready. While it is on the arrow keys don't
+move the cursor in the log entry, use Home and End there.
+
 ## Updates
 
 HamDesk looks for a new version when it starts and every half hour, downloads it, and restarts
@@ -451,6 +456,7 @@ Using a remote station? Both computers do this on their own.
 | Listening, tuning and CW messages over the relay | The paddle keyer over the relay |
 | Updates on Windows and Mac | Voice over the relay, no power out yet |
 | | Every SDR |
+| | The arrow keys as a paddle |
 | | The phone page |
 
 The contest picker says which contests have only a rough score. Open an issue if your

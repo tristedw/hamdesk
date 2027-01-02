@@ -28,7 +28,7 @@ import { PowerKey } from './power.tsx'
 import { Crew, listens, names } from './crew.tsx'
 import { Guest } from './farset.tsx'
 import { Sounds } from './sounds.tsx'
-import { onPaddle, paddleOff } from './actions.ts'
+import { onArrow, onPaddle, paddleOff } from './actions.ts'
 import { UpdateLamp, UpdateSoon, useUpdateNews } from './update.tsx'
 const MapPanel = lazy(() => import('./panels/Map.tsx'))
 const RotorPanel = lazy(() => import('./panels/Rotor.tsx').then(m => ({ default: m.RotorPanel })))
@@ -43,7 +43,7 @@ class Guard extends Component<{ children: ReactNode; name: string }, { e: Error 
   render() { return this.state.e ? <div className="p"><div className="void"><p>This panel stopped: {this.state.e.message}</p><button className="b main" onClick={() => this.setState({ e: null })}>Open it again</button></div></div> : this.props.children }
 }
 const seen = new WeakSet<Window>()
-const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.addEventListener('keydown', onPaddle, true); w.addEventListener('keyup', onPaddle, true); w.addEventListener('blur', paddleOff); w.addEventListener('keydown', onTalk, true); w.addEventListener('keydown', onKey, true); w.addEventListener('keyup', onTalk, true); w.addEventListener('blur', talkOff) } }
+const keys = (w: Window | null) => { if (w && !seen.has(w)) { seen.add(w); w.addEventListener('keydown', onPaddle, true); w.addEventListener('keyup', onPaddle, true); w.addEventListener('blur', paddleOff); w.addEventListener('keydown', onArrow, true); w.addEventListener('keyup', onArrow, true); w.addEventListener('keydown', onTalk, true); w.addEventListener('keydown', onKey, true); w.addEventListener('keyup', onTalk, true); w.addEventListener('blur', talkOff) } }
 /** Popped out windows need the shortcuts and the theme too. */
 function Host({ id }: { id: string }) {
   const r = useRef<HTMLDivElement>(null)
@@ -94,6 +94,7 @@ function Top() {
       {set.rotors.map(c => c.kind !== 'none' && <Lamp key={c.id} on={rot[c.id] !== undefined} bad={rot[c.id] === undefined} l={`${c.name} ${rot[c.id] === undefined ? '' : pad3(rot[c.id])}`} t={rot[c.id] === undefined ? `${c.name} is not answering` : `${c.name} points at ${rot[c.id]}`} go={() => panels.open('rotor')} />)}
       {set.clusters.some(c => c.on) && <Lamp on={nodes.some(n => n.up)} bad={!nodes.some(n => n.up)} l="Cluster" t={nodes.map(n => `${n.name}: ${n.up ? 'connected' : n.error || 'trying'}`).join('\n')} go={() => panels.open('cluster')} />}
       {set.far.on && <Lamp on={far.s === 'on'} bad={far.s !== 'on'} l={far.s === 'on' && listens(far.crowd) ? 'Listening in' : far.s === 'on' && far.ms !== undefined ? `Station ${far.ms} ms` : 'Station'} t={far.s === 'on' ? `Connected to the station${far.ms !== undefined ? `, ${far.ms} ms there and back` : ''}` : far.why ?? 'Connecting to the station'} go={() => dlg('settings', 'remote')} />}
+      {set.paddle.arrows.on && <Lamp on l="Arrow keys" t={set.paddle.arrows.practice ? 'Practice, the arrow keys only make the tone' : 'The left and right arrow keys key the radio'} go={() => dlg('settings', 'paddle/Arrow keys')} />}
       {set.paddle.on && <Lamp on={pad.s === 'on'} bad={pad.s !== 'on'} l="Paddle" t={pad.s !== 'on' ? pad.why ?? 'Looking for the keyer' : set.paddle.practice ? 'Practice, the paddle only makes the tone' : pad.takes ? 'The paddle keys the radio' : pad.v.K ? 'The keyer is connected, its paddle types over USB' : 'The keyer is connected, its paddle keys nothing'} go={() => dlg('settings', 'paddle')} />}
       {set.host.on && <Lamp on={!!host.guest || !!host.also?.length} bad={!host.up} l={host.guest ? 'In use from away' : host.also?.length ? `${host.also.length} listening in` : 'Station open'} t={host.guest ? `${host.guest} is using this radio` : host.also?.length ? `${names(host.also)} at the station` : host.why ?? 'Waiting for the other computer'} go={() => dlg('settings', 'remote/Radio is here')} />}
       {set.net.on && <Lamp on={peers.some(p => p.up)} l={`Team ${peers.filter(p => p.up).length}`} t="Other stations" go={() => panels.open('team')} />}

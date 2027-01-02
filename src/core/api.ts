@@ -69,6 +69,7 @@ export interface Events {
   /** the remote CW keyer */
   paddle: PaddleState
   /** at is the clock when the key moved, so the tone keeps its length when the window is busy */
-  padKey: { down: boolean; at: number }
+  /** out: it goes to a radio */
+  padKey: { down: boolean; at: number; wpm?: number; out: boolean }
   padText: string
 }

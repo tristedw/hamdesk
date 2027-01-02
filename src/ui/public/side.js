@@ -8,8 +8,9 @@ class Side extends AudioWorkletProcessor {
     this.port.onmessage = e => { const m = e.data; if (m.port) m.port.onmessage = x => this.key(x.data); else if (m.beep) { const a = currentTime * 1000; this.l.push({ a, b: a + m.beep }) } else Object.assign(this, m) }
   }
   clock() { this.off = Math.min(this.off + 0.001, Date.now() - currentTime * 1000) }
-  key({ down, at }) {
+  key({ down, at, wpm }) {
     this.clock()
+    if (wpm) this.dit = 1200 / wpm
     const now = currentTime * 1000, { dit } = this, last = this.l.at(-1)
     if (down) {
       if (last && last.b === Infinity) return

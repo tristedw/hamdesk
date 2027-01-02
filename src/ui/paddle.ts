@@ -10,11 +10,11 @@ export const marks: { a: number; b: number }[] = []
 /** Letters the keyer read, with their time, for the tape. */
 export const read: { t: number; c: string }[] = []
 let o: { node: AudioWorkletNode; w: Worker; c: AudioContext } | null = null, turn = 0
-const look = () => { const s = get(), p = s.set.paddle; return { vol: p.tone ? (p.vol / 100) ** 2 * 0.6 : 0, hz: p.pitch || (s.paddle.v.P ?? 600), dit: s.paddle.v.W ? 1200 / s.paddle.v.W : 0 } }
+const look = () => { const s = get(), p = s.set.paddle; return { vol: p.tone ? (p.vol / 100) ** 2 * 0.6 : 0, hz: p.pitch || (s.paddle.v.P ?? 600), ...(s.paddle.v.W && { dit: 1200 / s.paddle.v.W }) } }
 /** The tone has its own way from the keyer to the sound card, see public/side.js. */
 async function tune() {
   const s = get()
-  if (s.paddle.s !== 'on') return shut()
+  if (s.paddle.s !== 'on' && !s.set.paddle.arrows.on) return shut()
   const c = out(s.set.audio.monitorOut)
   if (o?.c !== c) {
     shut(); const me = turn
@@ -31,13 +31,13 @@ export function beep() { void tune().then(() => o?.node.port.postMessage({ beep:
 function shut() { turn++; o?.w.terminate(); o?.node.disconnect(); o = null }
 
 /** Radio sound down from the first dit until the last of it has come back late from the radio. */
-let back: ReturnType<typeof setTimeout> | undefined, padOn = false, txOn = false, until = 0
+let back: ReturnType<typeof setTimeout> | undefined, wpm = 28, padOn = false, txOn = false, until = 0
 function quiet(now: boolean, pad: boolean) {
   const s = get(), p = s.set.paddle
   if (pad) padOn = now; else txOn = now
   if (now) { clearTimeout(back); duck(p.quiet === 'no' ? 1 : p.quiet === 'down' ? p.low / 100 : 0) }
   else if (!padOn && !txOn) {
-    clearTimeout(back); until = Math.max(until, performance.now() + p.back + echoMs({ far: s.set.far.on, buffer: pad ? s.set.far.buffer : 0, dah: pad ? 3600 / (s.paddle.v.W ?? 28) : 0, ms: s.far.ms ?? 0, late: useFarSound.getState().late, clean: useNoise.getState().delay }))
+    clearTimeout(back); until = Math.max(until, performance.now() + p.back + echoMs({ far: s.set.far.on, buffer: pad ? s.set.far.buffer : 0, dah: pad ? 3600 / wpm : 0, ms: s.far.ms ?? 0, late: useFarSound.getState().late, clean: useNoise.getState().delay }))
     back = setTimeout(() => duck(1), until - performance.now())
   }
 }
@@ -48,13 +48,13 @@ export function wants(s: ReturnType<typeof get>) {
   return text === 'Talking' ? p.voice : p.msgs && s.set.cw.sidetone && !!s.radios[nr - 1]?.mode.startsWith('CW')
 }
 export function padStart() {
-  on('padKey', ({ down, at }) => {
+  on('padKey', ({ down, at, wpm: w, out }) => {
+    if (w) wpm = w
     const t = performance.now() - Math.max(0, Math.min(500, Date.now() - at)), m = marks.at(-1)
     if (down) { marks.push({ a: t, b: 0 }); while (marks.length > 200) marks.shift() } else if (m && !m.b) m.b = t
     if (o?.c.state === 'suspended') void o.c.resume()
-    const p = get()
     // in practice nothing goes out, so nothing comes back
-    if (padOn || (down && p.paddle.takes && !p.set.paddle.practice)) quiet(down, true)
+    if (padOn || (down && out)) quiet(down, true)
   })
   on('padText', c => { if (c.trim()) read.push({ t: performance.now(), c }); while (read.length > 100) read.shift() })
   useS.subscribe((a, b) => { if (a.tx !== b.tx) { const w = wants(a); if (w !== txOn) quiet(w, false) } else if (a.set.paddle !== b.set.paddle && !padOn && !txOn) { clearTimeout(back); until = 0; duck(1) } })

@@ -42,6 +42,7 @@ import type { SdrCfg, SdrFound, SdrState, SdrView } from '../core/sdr.ts'
 import { isOwn, RelayPost, ticket } from './relay.ts'
 import { Far, FarKeyer, FarRig, FarRotor } from './far.ts'
 import { Paddle, canPaddle } from './paddle.ts'
+import { Arrows } from './arrows.ts'
 import { PaddleBox, oldPageOff, type BoxOpts } from './paddlebox.ts'
 import { RX, fitFar, makeCode, makeLink, type Pal, type PalAsk, type TurnAsk, type PalList, type BoxKey, type El, type FarState, type HostState, type PaddleState, type ScriptSet, type Snap } from '../core/station.ts'
 import { Store } from './store.ts'
@@ -416,7 +417,7 @@ export class Hub {
   stopTx(nr?: number) {
     if (this.talking && (!nr || nr === this.talking)) this.talkEnd()
     this.seeks.forEach((s, i) => { if (!nr || nr === i + 1) s?.stop() })
-    this.simId++
+    this.simId++; this.arrows.clear()
     this.paddles.forEach((p, i) => { if (!nr || nr === i + 1) { p?.stop(); this.paddles[i] = null } })
     for (const i of [0, 1]) if (!nr || nr === i + 1) { this.keyers[i]?.stop(); this.fsk[i]?.stop(); if (this.txNow[i]) { this.pttRaw(i + 1, false); this.mark(i + 1, false) } }
     this.fldigi?.stop(); this.mmtty.forEach((m, i) => { if (!nr || nr === i + 1) m?.stop() })
@@ -664,13 +665,35 @@ export class Hub {
       if (this.boxUp && !was) { this.boxAim(); this.boxSpeed(); if (this.boxGone) this.alert('info', 'The CW keyer is connected again'); this.boxGone = false }
       if (was && !this.boxUp) { this.boxGone = true; this.alert('warn', s.why ?? 'The CW keyer was unplugged') }
     })
-    b.on('key', d => this.emit('padKey', { down: d, at: Date.now() })); b.on('text', t => this.emit('padText', t))
-    b.on('el', e => { try { this.padEl(this.ui.active, e) } catch (x) { if (Date.now() - this.boxSaid > 4000) { this.boxSaid = Date.now(); this.alert('warn', (x as Error).message) } } })
+    b.on('key', d => this.emit('padKey', { down: d, at: Date.now(), wpm: b.s.v.W, out: !!b.s.takes && !this.set.paddle.practice })); b.on('text', t => this.emit('padText', t))
+    b.on('el', e => { try { this.padEl(this.ui.active, e) } catch (x) { this.padSay(x) } })
+  }
+  private padSay(x: unknown) { if (Date.now() - this.boxSaid > 4000) { this.boxSaid = Date.now(); this.alert('warn', (x as Error).message) } }
+  /** the arrow keys as a paddle */
+  private arrows = new Arrows({
+    no: () => this.arrowNo(),
+    el: e => {
+      if (this.set.paddle.arrows.practice) return true
+      const no = this.arrowNo()
+      try { if (no) throw new Error(no); this.paddle(this.ui.active, e, this.lead()); return true } catch (x) { this.padSay(x); return false }
+    },
+    key: (down, at, wpm) => this.emit('padKey', { down, at, wpm, out: !this.set.paddle.arrows.practice }),
+    text: c => this.emit('padText', c),
+  })
+  private arrowSet() { const a = this.set.paddle.arrows; if (!a.on) this.arrows.clear(); this.arrows.set(a.sync ? this.wpm : a.wpm, a.b) }
+  private arrowNo() {
+    if (this.set.paddle.arrows.practice) return ''
+    const nr = this.ui.active, m = this.radios()[nr - 1]?.mode ?? ''
+    if (this.host?.guest) return 'Somebody operates this radio from another computer'
+    if (this.set.far.on) { const why = !this.far?.up ? 'The station is not connected' : this.far.no() || (this.far.s.send ? '' : 'The station does not let you transmit'); if (why) return why }
+    else if (!canPaddle(this.keyers[nr - 1])) return 'The paddle needs CW set to a DTR or RTS line, in Settings, CW'
+    return group(m) === 'CW' ? '' : 'Put the radio in CW first'
   }
   /** The paddle is only ours while it can reach a radio. Otherwise the keyer types, so keying through a remote desktop still works. */
   private boxAim() { this.box?.take(this.set.paddle.practice || this.set.paddle.use && !this.host?.guest && (this.set.far.on ? !!this.far?.up && !!this.far.s.send && !this.far.no() : canPaddle(this.keyers[0]))) }
   private boxSpeed() { if (this.set.paddle.sync && this.box?.s.s === 'on' && this.wpm >= 5 && this.wpm <= 50 && this.box.s.v.W !== this.wpm) this.box.set('W', this.wpm, false) }
-  private padEl(nr: number, e: El) { if (!this.set.paddle.practice && !this.host?.guest) this.paddle(nr, e, this.set.far.on ? this.set.far.buffer : 40) }
+  private padEl(nr: number, e: El) { if (!this.set.paddle.practice && !this.host?.guest) this.paddle(nr, e, this.lead()) }
+  private lead() { return this.set.far.on ? this.set.far.buffer : 40 }
   private paddles: (Paddle | null)[] = [null, null]
   private paddle(nr: number, e: El, lead: number) {
     const k = this.keyers[nr - 1]
@@ -876,6 +899,7 @@ export class Hub {
       if (far || d('aprs') || o.station.call !== s.station.call || o.station.grid !== s.station.grid) this.applyAprs()
       if (o.paddle.on !== s.paddle.on || o.paddle.path !== s.paddle.path) this.applyPaddle()
       else if (rig || far || d('paddle')) { this.boxAim(); this.boxSpeed() }
+      if (d('paddle')) this.arrowSet()
       if (!host && (d('rigs', 'rotors', 'so') || o.host.send !== s.host.send || o.station.call !== s.station.call)) this.host?.again()
       if (st && this.cur) { this.open(this.cur.id) }
     },
@@ -986,6 +1010,9 @@ export class Hub {
     stop: () => this.stopTx(),
     // typed codes, not while the same paddle comes in over USB
     paddle: (nr: number, e: El) => { if (!this.box?.s.takes) this.padEl(nr, e) },
+    arrow: (k: 'dit' | 'dah', down: boolean) => { if (!down) this.arrows.release(k); else if (this.set.paddle.arrows.on) { this.arrowSet(); this.arrows.press(k) } },
+    arrowStill: () => this.arrows.still(),
+    arrowOff: () => this.arrows.clear(),
     boxSet: (k: BoxKey, v: number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.set(k, v) },
     boxScript: (k: keyof ScriptSet, v: string | number) => { if (!this.box) throw new Error('The keyer is not connected'); this.box.script(k, v) },
     boxReset: () => this.box?.reset(),
@@ -1194,6 +1221,6 @@ export class Hub {
   soonRestart(version: string) { this.host?.all(`The station restarts in a minute for HamDesk ${version}. It comes back by itself.`) }
   /** The window is gone, so nobody can let go of the button. */
   left() { if (this.talking && !this.hold?.up) this.talkEnd(); if (this.far) for (const nr of [1, 2]) if (this.txNow[nr - 1]) this.stopTx(nr) }
-  close() { this.aprs.close(); this.sdr.close(); this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
+  close() { this.aprs.close(); this.sdr.close(); this.arrows.close(); this.box?.close(); this.box = null; this.mic?.close(); this.mic = null; this.host?.close(); this.host = null; this.post?.close(); this.post = null; this.paddles.forEach(p => p?.stop()); this.timers.forEach(clearInterval); this.autos.forEach(a => a?.close()); this.stopTx(); this.hold?.close(); this.lpt?.close(); this.mmtty.forEach(m => m?.close()); this.keyers.forEach(k => k?.close()); this.rigs.forEach(r => r?.close()); for (const n of this.nodes.values()) n.close(); this.net?.close(); this.rotorShare?.close(); for (const r of this.rotors.values()) r.close(); this.wsjt.forEach(w => w?.close()); this.shares.forEach(s => s.close()); this.fldigi?.close(); this.udpIn.forEach(u => u.close()); this.otrsp?.close(); this.far?.close(); this.store.close() }
 }
 export type Api = Hub['api']

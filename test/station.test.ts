@@ -322,6 +322,38 @@ describe('paddle keyer on USB', () => {
     expect(heard).toEqual([]); expect(x.seen.filter(e => e[0] === 'padKey').length).toBe(4); expect(x.last('padText')).toBe('A')
     x.set(s => { s.paddle.practice = false }); await wait(() => b.host); await b.send('.', 'E'); await wait(() => heard.length)
   })
+  const arrowed = (x: Awaited<ReturnType<typeof start>>) => { const k = () => x.seen.filter(e => e[0] === 'padKey').map(e => e[1] as { down: boolean; at: number; out: boolean }); return { k, els: () => k().flatMap((m, i) => (m.down && k()[i + 1] ? [Math.round((k()[i + 1].at - m.at) / 40)] : [])) } }
+  it('the arrow keys are a paddle, off and then in practice until asked', async () => {
+    const heard: [number, object][] = [], x = await start(s => { s.rigs[0] = { ...rigCfg(1), kind: 'sim' } }), { k, els } = arrowed(x)
+    expect(x.h.set.paddle.arrows).toMatchObject({ on: false, practice: true })
+    await wait(() => x.rig()?.s.connected); x.h.keyers[0] = lined(heard) as never; x.h.api.mode(1, 'CW'); await wait(() => x.rig().s.mode === 'CW')
+    x.h.api.arrow('dit', true); await nap(100); expect(k()).toEqual([])
+    x.set(s => { Object.assign(s.paddle.arrows, { on: true, wpm: 30 }) })
+    x.h.api.arrow('dit', true); x.h.api.arrow('dah', true); await wait(() => k().length >= 7); x.h.api.arrow('dit', false); x.h.api.arrow('dah', false)
+    await wait(() => x.seen.some(e => e[0] === 'padText')); expect(els().slice(0, 4)).toEqual([1, 3, 1, 3]); expect(k().length % 2).toBe(0)
+    expect(heard).toEqual([]); expect(k().every(m => !m.out)).toBe(true); expect(x.last('padText')).toMatch(/^.$/)
+    x.set(s => { s.paddle.arrows.practice = false }); x.h.api.arrow('dah', true); x.h.api.arrow('dah', false)
+    await wait(() => heard.filter(h => 'dtr' in h[1]).length === 2); const d = heard.filter(h => 'dtr' in h[1]); expect(Math.abs(d[1][0] - d[0][0] - 120)).toBeLessThan(5); expect(k().at(-1)!.out).toBe(true)
+    x.h.api.mode(1, 'USB'); await wait(() => x.rig().s.mode === 'USB'); await nap(300); expect(() => x.h.api.arrow('dit', true)).toThrow('CW first')
+  })
+  it('an arrow key that is never let go does not keep sending', async () => {
+    const x = await start(s => { s.paddle.arrows.on = true }), { k } = arrowed(x), still = async () => { const n = k().length; await nap(300); return k().length === n && !k().at(-1)!.down }
+    x.h.api.arrow('dit', true); const b = setInterval(() => x.h.api.arrowStill(), 250)
+    await nap(1500); expect(await still()).toBe(false); clearInterval(b)
+    await nap(1300); expect(await still()).toBe(true)
+    x.h.api.arrow('dah', true); await nap(200); x.h.api.arrowOff(); await nap(200); expect(await still()).toBe(true)
+    x.h.api.arrow('dah', true); await nap(200); x.h.api.stop(); await nap(200); expect(await still()).toBe(true)
+    x.h.api.arrow('dah', true); x.set(s => { s.paddle.arrows.on = false }); await nap(200); expect(await still()).toBe(true)
+  })
+  it('the arrow keys key the far radio and stop with the link', async () => {
+    const heard: [number, object][] = [], s = await station(), m = await home(s.p, s.key), { k } = arrowed(m)
+    s.h.keyers[0] = lined(heard) as never; m.h.api.mode(1, 'CW'); await wait(() => s.rig().s.mode === 'CW' && m.rig().s.mode === 'CW')
+    m.set(x => { Object.assign(x.paddle.arrows, { on: true, practice: false }) })
+    m.h.api.arrow('dit', true); const b = setInterval(() => m.h.api.arrowStill(), 250); open.push(() => clearInterval(b))
+    await wait(() => heard.filter(h => 'dtr' in h[1]).length >= 8)
+    s.h.host!.close(); await wait(() => !m.h.far?.up); await nap(300); const n = k().length, l = heard.length; await nap(400)
+    expect(k().length).toBe(n); expect(k().at(-1)!.down).toBe(false); expect(heard.length).toBe(l); expect(() => m.h.api.arrow('dah', true)).toThrow('not connected')
+  })
   it.runIf(canWire)('says so when something else is on the port', async () => {
     const b = await plug(); b.quiet = true
     const x = await start(s => { s.paddle.on = true; s.paddle.path = b.path }); await wait(() => String(x.last('paddle')?.why).includes('Nothing answers'), 6000)
