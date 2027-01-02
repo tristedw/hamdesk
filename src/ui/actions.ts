@@ -216,7 +216,8 @@ export function combo(e: KeyboardEvent) {
 }
 let held = false
 /** The talk key. A hold ends when the key goes up or the window loses focus. */
-const paddle = new PaddleKeys(e => { rpc.paddle(radioNr(get().act), e).catch(fail) })
+const WPM = 'paddle.wpm', last = () => { try { const n = +(localStorage.getItem(WPM) ?? 0); return n >= 5 && n <= 60 ? n : undefined } catch { return undefined } }
+const paddle = new PaddleKeys(e => { rpc.paddle(radioNr(get().act), e).catch(fail) }, last(), n => { try { localStorage.setItem(WPM, String(n)) } catch { /* next time it finds out again */ } })
 /** The paddle keyer types its dits and dahs as keys. With a station connected they go there. */
 export function onPaddle(e: KeyboardEvent) {
   const s = get()

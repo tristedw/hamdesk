@@ -164,8 +164,23 @@ describe('paddle', () => {
   })
   it('takes out uneven arrival', () => {
     const f = new Fist(250), a = [0, 180, 190, 300].map(t => f.next(t, { dah: false, gap: 60, wpm: 20 }))
-    expect(a.map(x => Math.round(x.at))).toEqual([250, 370, 490, 610])
-    expect(f.next(9000, { dah: false, gap: 500, wpm: 20 }).at).toBe(9250)
+    expect(a.map(x => Math.round(x.at))).toEqual([370, 490, 610, 730])
+    expect(f.next(9000, { dah: false, gap: 500, wpm: 20 }).at).toBe(9370)
+  })
+  it('keeps a letter whole when it starts with a dit at a slow speed', () => {
+    // heard when each one ends, and the dah comes 150 ms late
+    const dit = 1200 / 14, f = new Fist(250), a = f.next(dit, { dah: false, gap: 2000, wpm: 14 }), b = f.next(dit * 5 + 150, { dah: true, gap: 90, wpm: 14 })
+    expect(Math.round(b.at - a.at - a.len)).toBe(90)
+  })
+  it('finds the speed when the keyer typed it before we were there', () => {
+    const got: El[] = [], told: number[] = [], k = new PaddleKeys(e => got.push(e), 28, n => told.push(n)), el = (x: string, gap: number) => { const t = Math.round(gap / 10); k.key('F17', '', true); for (const c of x + Math.floor(t / 36).toString(36) + (t % 36).toString(36)) k.key('Key', c, true); k.key('F17', '', false) }
+    // CQ at 14, then faster, in a letter
+    for (const [x, g] of [['b', 9000], ['a', 86], ['b', 87], ['a', 86], ['b', 270], ['b', 86]] as const) el(x, g)
+    expect(Math.abs(got[3].wpm - 14)).toBeLessThan(2); expect(got.slice(3).every(e => e.wpm === got[3].wpm)).toBe(true)
+    el('a', 50); expect(k.wpm).toBe(24); expect(told.length).toBe(2)
+    // short letters sent at the right speed by hand change nothing
+    for (const g of [150, 190, 160, 50, 170, 50, 50]) el('a', g)
+    expect(k.wpm).toBe(24)
   })
   it('keys the line in order and lets go at the end', async () => {
     const line: string[] = [], at: number[] = [], k = { cfg: { ...keyerCfg(1), pttLine: 'RTS' as const }, ok: true, stop() {}, shift: async (l: [number, object][], end: number) => { const t = performance.now(); for (const [w, o] of l) { await nap(Math.max(0, t + w - performance.now())); line.push(JSON.stringify(o)); at.push(performance.now()) } await nap(Math.max(0, t + end - performance.now())); return true } }

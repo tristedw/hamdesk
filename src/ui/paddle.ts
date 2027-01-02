@@ -31,7 +31,7 @@ function quiet(now: boolean, pad: boolean) {
   if (pad) padOn = now; else txOn = now
   if (now) { clearTimeout(back); duck(p.quiet === 'no' ? 1 : p.quiet === 'down' ? p.low / 100 : 0) }
   else if (!padOn && !txOn) {
-    clearTimeout(back); until = Math.max(until, performance.now() + p.back + echoMs({ far: s.set.far.on, buffer: pad ? s.set.far.buffer : 0, ms: s.far.ms ?? 0, late: useFarSound.getState().late, clean: useNoise.getState().delay }))
+    clearTimeout(back); until = Math.max(until, performance.now() + p.back + echoMs({ far: s.set.far.on, buffer: pad ? s.set.far.buffer : 0, dah: pad ? 3600 / (s.paddle.v.W ?? 28) : 0, ms: s.far.ms ?? 0, late: useFarSound.getState().late, clean: useNoise.getState().delay }))
     back = setTimeout(() => duck(1), until - performance.now())
   }
 }

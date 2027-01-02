@@ -106,8 +106,10 @@ export const PADDLE_KEYS = ['F16', 'F17', 'F18', 'F19']
 export class PaddleKeys {
   private held = ''
   private buf = ''
-  wpm = 28
-  constructor(private out: (e: El) => void) {}
+  /** the last gaps that could be inside a letter, in ms */
+  private gaps: number[] = []
+  /** The keyer types its speed only when it changed, so start from the last one known. */
+  constructor(private out: (e: El) => void, public wpm = 28, private told: (wpm: number) => void = () => {}) {}
   /** True when the key belongs to the paddle and must go no further. */
   key(code: string, key: string, down: boolean): boolean {
     if (PADDLE_KEYS.includes(code)) {
@@ -122,8 +124,20 @@ export class PaddleKeys {
   private end() {
     const k = this.held, b = this.buf
     this.held = ''; this.buf = ''
-    if (k === 'F18') { const n = parseInt(b, 10); if (n >= 5 && n <= 60) this.wpm = n }
-    if (k === 'F17' && /^[ab][0-9a-z]{2}$/.test(b)) this.out({ dah: b[0] === 'b', gap: parseInt(b.slice(1), 36) * 10, wpm: this.wpm })
+    if (k === 'F18') { const n = parseInt(b, 10); if (n >= 5 && n <= 60) { this.gaps = []; this.at(n) } }
+    if (k === 'F17' && /^[ab][0-9a-z]{2}$/.test(b)) { const gap = parseInt(b.slice(1), 36) * 10; this.check(gap); this.out({ dah: b[0] === 'b', gap, wpm: this.wpm }) }
+  }
+  private at(n: number) { if (n !== this.wpm) this.told(this.wpm = n) }
+  /** The speed was typed into another window, or before we started. Inside a letter the gap is always one dit, which gives it away. */
+  private check(gap: number) {
+    const dit = 1200 / this.wpm
+    if (gap < 20 || gap > 250) { this.gaps = []; return }
+    this.gaps = [...this.gaps.slice(-2), gap]
+    const lo = Math.min(...this.gaps), to = (ms: number) => this.at(Math.min(60, Math.max(5, Math.round(1200 / ms))))
+    // never shorter than a dit, so this one is faster
+    if (gap < dit * 0.8 - 5) { this.gaps = [gap]; to(gap) }
+    // a hand does not make three long ones the same
+    else if (this.gaps.length > 2 && lo > dit * 1.2 + 5 && Math.max(...this.gaps) - lo <= 10) to(lo)
   }
   clear() { this.held = ''; this.buf = '' }
 }
@@ -132,10 +146,10 @@ export class Fist {
   private end = -Infinity
   constructor(public lead: number) {}
   next(now: number, e: El): { at: number; len: number } {
-    const len = (1200 / e.wpm) * (e.dah ? 3 : 1)
+    const dit = 1200 / e.wpm, len = dit * (e.dah ? 3 : 1)
     let at = this.end + e.gap
-    // a long pause, or far behind: start over
-    if (at < now || at > now + this.lead * 2 + 1500) at = now + this.lead
+    // a long pause, or far behind: start over. We hear of an element when it ends, and a dah after a dit ends two dits later
+    if (at < now || at > now + this.lead * 2 + 1500) at = now + this.lead + dit * 3 - len
     this.end = at + len
     return { at, len }
   }
@@ -143,10 +157,10 @@ export class Fist {
 }
 
 /**
- * How long after the last key up our own sending can still be heard coming back, in ms: the paddle delay, there and back,
+ * How long after the last key up our own sending can still be heard coming back, in ms: the paddle delay and a dah, there and back,
  * the sound blocks at the station, and what waits here to be played and cleaned. Without a station only the last part.
  */
-export const echoMs = (o: { far: boolean; buffer: number; ms: number; late: number; clean: number }) => Math.min(4000, Math.round((o.far ? o.buffer + o.ms + 60 + o.late : 40) + o.clean + 120))
+export const echoMs = (o: { far: boolean; buffer: number; ms: number; late: number; clean: number; dah?: number }) => Math.min(4000, Math.round((o.far ? o.buffer + (o.dah ?? 0) + o.ms + 60 + o.late : 40) + o.clean + 120))
 
 /** Keyer settings: command letter on its serial port, and the range it takes. */
 export const BOX = {
